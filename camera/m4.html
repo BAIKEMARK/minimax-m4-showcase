@@ -1,0 +1,2556 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HELIO 8 — Instant Camera</title>
+<style>
+  :root { color-scheme: light; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #e9e6df; }
+  body {
+    font-family: "Helvetica Neue", Helvetica, Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    color: #4a4741; -webkit-font-smoothing: antialiased;
+  }
+  #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; outline: none; opacity: 0; transition: opacity .3s ease; }
+  #gl.on { opacity: 1; }
+  #gl.pointer { cursor: pointer; }
+  #gl.ew { cursor: ew-resize; }
+  #gl.drag { cursor: grabbing; }
+  .hud { position: fixed; pointer-events: none; user-select: none; -webkit-user-select: none; }
+  #title { left: 28px; top: 24px; }
+  #title b { display: block; font-size: 13px; font-weight: 700; letter-spacing: .34em; color: #2f2d2a; }
+  #title span { display: block; margin-top: 7px; font-size: 10.5px; letter-spacing: .22em; color: #8d897f; }
+  #help { left: 28px; bottom: 22px; font-size: 11px; line-height: 2; letter-spacing: .08em; color: #8d897f; }
+  #help kbd {
+    font: inherit; font-weight: 600; color: #55524c; display: inline-block; min-width: 4.2em;
+    margin-right: .5em; padding-right: .9em; border-right: 1px solid #c9c5bb;
+  }
+  #help kbd + kbd { margin-left: 1.4em; }
+  #status { right: 28px; bottom: 22px; font-size: 11.5px; letter-spacing: .1em; color: #5d5a54; text-align: right; }
+  #status i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #3a3835; margin-right: 9px; vertical-align: 1px; }
+  #err {
+    position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: #e9e6df; color: #55524c; font-size: 14px; letter-spacing: .06em; padding: 24px; text-align: center;
+  }
+  @media (max-width: 720px) { #help { display: none; } #status { left: 28px; right: 28px; text-align: left; } }
+</style>
+</head>
+<body>
+<canvas id="gl" tabindex="-1"></canvas>
+<div class="hud" id="title"><b>HELIO 8</b><span>INSTANT CAMERA · 116mm f/11</span></div>
+<div class="hud" id="help">
+  <div><kbd>拖拽</kbd>旋转<kbd>滚轮</kbd>缩放<kbd>双击</kbd>复位视角</div>
+  <div><kbd>电源键</kbd>开关机<kbd>快门</kbd>拍照<kbd>旋钮</kbd>调亮 / 调暗<kbd>仓门</kbd>换相纸</div>
+</div>
+<div class="hud" id="status"><i></i><span></span></div>
+<div id="err"></div>
+<script>
+'use strict';
+(function () {
+// ============================================================================
+//  math — column-major 4x4 matrices, tiny vector helpers
+// ============================================================================
+const I4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+const T = (x, y, z) => { const m = new Float32Array(I4); m[12] = x; m[13] = y; m[14] = z; return m; };
+const RX = a => { const c = Math.cos(a), s = Math.sin(a); return new Float32Array([1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]); };
+const RY = a => { const c = Math.cos(a), s = Math.sin(a); return new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]); };
+const RZ = a => { const c = Math.cos(a), s = Math.sin(a); return new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]); };
+const mul = (...ms) => ms.reduce((a, b) => {
+  const o = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++)
+    o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+  return o;
+});
+const perspective = (fovy, aspect, near, far) => {
+  const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
+  return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0]);
+};
+const ortho = (l, r, b, t, n, f) => new Float32Array([
+  2 / (r - l), 0, 0, 0, 0, 2 / (t - b), 0, 0, 0, 0, -2 / (f - n), 0,
+  -(r + l) / (r - l), -(t + b) / (t - b), -(f + n) / (f - n), 1]);
+const lookAt = (eye, c, up) => {
+  let zx = eye[0] - c[0], zy = eye[1] - c[1], zz = eye[2] - c[2];
+  let l = Math.hypot(zx, zy, zz); zx /= l; zy /= l; zz /= l;
+  let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
+  l = Math.hypot(xx, xy, xz); xx /= l; xy /= l; xz /= l;
+  const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+  return new Float32Array([
+    xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0,
+    -(xx * eye[0] + xy * eye[1] + xz * eye[2]), -(yx * eye[0] + yy * eye[1] + yz * eye[2]), -(zx * eye[0] + zy * eye[1] + zz * eye[2]), 1]);
+};
+const invert = m => {
+  const a00 = m[0], a01 = m[1], a02 = m[2], a03 = m[3], a10 = m[4], a11 = m[5], a12 = m[6], a13 = m[7],
+        a20 = m[8], a21 = m[9], a22 = m[10], a23 = m[11], a30 = m[12], a31 = m[13], a32 = m[14], a33 = m[15];
+  const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10, b02 = a00 * a13 - a03 * a10,
+        b03 = a01 * a12 - a02 * a11, b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12,
+        b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30, b08 = a20 * a33 - a23 * a30,
+        b09 = a21 * a32 - a22 * a31, b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
+  const det = 1 / (b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06);
+  return new Float32Array([
+    (a11 * b11 - a12 * b10 + a13 * b09) * det, (a02 * b10 - a01 * b11 - a03 * b09) * det,
+    (a31 * b05 - a32 * b04 + a33 * b03) * det, (a22 * b04 - a21 * b05 - a23 * b03) * det,
+    (a12 * b08 - a10 * b11 - a13 * b07) * det, (a00 * b11 - a02 * b08 + a03 * b07) * det,
+    (a32 * b02 - a30 * b05 - a33 * b01) * det, (a20 * b05 - a22 * b02 + a23 * b01) * det,
+    (a10 * b10 - a11 * b08 + a13 * b06) * det, (a01 * b08 - a00 * b10 - a03 * b06) * det,
+    (a30 * b04 - a31 * b02 + a33 * b00) * det, (a21 * b02 - a20 * b04 - a23 * b00) * det,
+    (a11 * b07 - a10 * b09 - a12 * b06) * det, (a00 * b09 - a01 * b07 + a02 * b06) * det,
+    (a31 * b01 - a30 * b03 - a32 * b00) * det, (a20 * b03 - a21 * b01 + a22 * b00) * det]);
+};
+const xfPoint = (m, p) => [
+  m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
+  m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+  m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]];
+const xfDir = (m, d) => [
+  m[0] * d[0] + m[4] * d[1] + m[8] * d[2],
+  m[1] * d[0] + m[5] * d[1] + m[9] * d[2],
+  m[2] * d[0] + m[6] * d[1] + m[10] * d[2]];
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+// ============================================================================
+//  geometry — everything is generated procedurally (units: millimetres)
+// ============================================================================
+const M_BODY = 0, M_BLACK = 1, M_ORANGE = 2, M_METAL = 3, M_GLASS = 4, M_FLASHWIN = 5, M_RUBBER = 6, M_SCREEN = 7,
+      M_PHOTO = 8, M_DECAL = 9, M_GROUND = 10, M_VOID = 11, M_FINDER = 12, M_LED = 13, M_RING = 14, M_CAVITY = 15,
+      M_CASS = 16, M_GRIP = 17, M_KEY = 18, M_MGLASS = 19, M_DECAL2 = 20, M_DOOR = 21;
+
+// camera dimensions
+const DIM = { W: 156, D: 124, Hf: 80, Hb: 100, BASE: 7, rv: 11, rh: 7 };
+const FRONT_Z = DIM.D / 2, BACK_Z = -DIM.D / 2;
+const LENS = { x: -20, y: 48, r: 28, ext: 16 };
+const FLASH = { x: 40, y: 58 };
+const VF = { x: -58, y: 64 };
+const METER = { x: -58, y: 44 };
+const SLOT = { y: 16.5, w: 124, h: 6.5, ow: 94, oh: 2.8 };
+const SHUTTER = { x: -50, z: 24 };
+const DIAL = { x: 42, z: -14 };
+const DOOR = { z0: -44.8, len: 86, y0: 15, h: 54 };
+const KEY = { y: 83, z: -20 };
+const SCREEN = { x: -14, y: 64 };
+const EYE = { x: -58, y: 64 };
+const GRIP = { x: 46, y: 52 };
+const PHOTO = { w: 86, l: 104, t: 0.9, bw: 6, bb: 20 };
+const SLOT_Y = SLOT.y;                 // height of the film path
+
+const topY = z => DIM.BASE + DIM.Hb + (DIM.Hf - DIM.Hb) * (z + DIM.D / 2) / DIM.D;
+const SLOPE = Math.atan2(DIM.Hb - DIM.Hf, DIM.D);
+// frame sitting on the sloped top, local +y = surface normal
+const topFrame = (x, z) => mul(T(x, topY(z), z), RX(SLOPE));
+// same surface, but local +z = normal, local +y = up-slope (for decals / text)
+const topDecalFrame = (x, z) => mul(T(x, topY(z), z), RX(SLOPE - Math.PI / 2));
+const lensFrame = ext => mul(T(LENS.x, LENS.y, FRONT_Z + ext), RX(Math.PI / 2));
+
+class Mesh {
+  constructor() { this.p = []; this.n = []; this.uv = []; this.m = []; this.i = []; }
+  count() { return this.p.length / 3; }
+  v(x, y, z, nx, ny, nz, u, v, mat) {
+    this.p.push(x, y, z); this.n.push(nx, ny, nz); this.uv.push(u || 0, v || 0); this.m.push(mat);
+    return this.p.length / 3 - 1;
+  }
+  // triangles are wound automatically so that they face along their vertex normals
+  tri(a, b, c) {
+    const P = this.p, N = this.n;
+    const ax = P[a * 3], ay = P[a * 3 + 1], az = P[a * 3 + 2];
+    const ux = P[b * 3] - ax, uy = P[b * 3 + 1] - ay, uz = P[b * 3 + 2] - az;
+    const vx = P[c * 3] - ax, vy = P[c * 3 + 1] - ay, vz = P[c * 3 + 2] - az;
+    const gx = uy * vz - uz * vy, gy = uz * vx - ux * vz, gz = ux * vy - uy * vx;
+    if (gx * gx + gy * gy + gz * gz < 1e-14) return;
+    const d = gx * (N[a * 3] + N[b * 3] + N[c * 3]) + gy * (N[a * 3 + 1] + N[b * 3 + 1] + N[c * 3 + 1]) +
+              gz * (N[a * 3 + 2] + N[b * 3 + 2] + N[c * 3 + 2]);
+    if (d >= 0) this.i.push(a, b, c); else this.i.push(a, c, b);
+  }
+  quad(a, b, c, d) { this.tri(a, b, c); this.tri(a, c, d); }
+  xform(start, M) {
+    for (let i = start; i < this.count(); i++) {
+      const k = i * 3, x = this.p[k], y = this.p[k + 1], z = this.p[k + 2];
+      this.p[k] = M[0] * x + M[4] * y + M[8] * z + M[12];
+      this.p[k + 1] = M[1] * x + M[5] * y + M[9] * z + M[13];
+      this.p[k + 2] = M[2] * x + M[6] * y + M[10] * z + M[14];
+      const nx = this.n[k], ny = this.n[k + 1], nz = this.n[k + 2];
+      this.n[k] = M[0] * nx + M[4] * ny + M[8] * nz;
+      this.n[k + 1] = M[1] * nx + M[5] * ny + M[9] * nz;
+      this.n[k + 2] = M[2] * nx + M[6] * ny + M[10] * nz;
+    }
+  }
+  setUV(start, fn) {
+    for (let i = start; i < this.count(); i++) {
+      const uv = fn(this.p[i * 3], this.p[i * 3 + 1], this.p[i * 3 + 2]);
+      this.uv[i * 2] = uv[0]; this.uv[i * 2 + 1] = uv[1];
+    }
+  }
+  upload(gl) {
+    const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+    const buf = (data, loc, size) => {
+      const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+    };
+    buf(this.p, 0, 3); buf(this.n, 1, 3); buf(this.uv, 2, 2); buf(this.m, 3, 1);
+    // triangles are grouped by material so that every material can be drawn with its own shader variant
+    const nt = this.i.length / 3, order = [];
+    for (let t = 0; t < nt; t++) order.push(t);
+    const matOf = t => this.m[this.i[t * 3]];
+    order.sort((a, b) => matOf(a) - matOf(b));
+    const idx = new Uint32Array(this.i.length), ranges = [];
+    for (let k = 0; k < nt; k++) {
+      const t = order[k], m = matOf(t), last = ranges[ranges.length - 1];
+      idx[k * 3] = this.i[t * 3]; idx[k * 3 + 1] = this.i[t * 3 + 1]; idx[k * 3 + 2] = this.i[t * 3 + 2];
+      if (last && last.mat === m) last.count += 3; else ranges.push({ mat: m, offset: k * 3, count: 3 });
+    }
+    const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    return { vao, count: idx.length, ranges };
+  }
+}
+
+// rounded box: a cube-surface grid projected onto an (ellipsoidally) rounded box
+function addRoundBox(mesh, M, mat, w, h, d, r, seg, deform) {
+  const b = [w / 2, h / 2, d / 2], rr = Array.isArray(r) ? r : [r, r, r], ax = [];
+  for (let k = 0; k < 3; k++) {
+    const pts = [], half = b[k], R = rr[k];
+    for (let i = seg; i >= 0; i--) pts.push(-(half - R) - R * Math.tan(i / seg * Math.PI / 4));
+    for (let i = 0; i <= seg; i++) pts.push((half - R) + R * Math.tan(i / seg * Math.PI / 4));
+    ax.push(pts);
+  }
+  const start = mesh.count();
+  for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
+    const a = (k + 1) % 3, c = (k + 2) % 3, A = ax[a], C = ax[c], n = A.length, base = mesh.count();
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const p = [0, 0, 0]; p[k] = s * b[k]; p[a] = A[i]; p[c] = C[j];
+      const q = [0, 0, 0];
+      for (let t = 0; t < 3; t++) q[t] = clamp(p[t], -(b[t] - rr[t]), b[t] - rr[t]);
+      let nx = (p[0] - q[0]) / (rr[0] * rr[0]), ny = (p[1] - q[1]) / (rr[1] * rr[1]), nz = (p[2] - q[2]) / (rr[2] * rr[2]);
+      const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+      mesh.v(q[0] + nx * rr[0], q[1] + ny * rr[1], q[2] + nz * rr[2], nx, ny, nz, 0, 0, mat);
+    }
+    for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
+      const v0 = base + j * n + i; mesh.quad(v0, v0 + 1, v0 + n + 1, v0 + n);
+    }
+  }
+  if (deform) deform(mesh, start);
+  mesh.xform(start, M);
+}
+
+// surface of revolution around local +y. prof = [[r, y], ...]; the outward normal is to the
+// right of the direction of travel, i.e. go up the outside, then inward across the top.
+function addLathe(mesh, M, mat, prof, seg, smoothCos = 0.8) {
+  const n = prof.length, sn = [];
+  for (let i = 0; i < n - 1; i++) {
+    const dr = prof[i + 1][0] - prof[i][0], dy = prof[i + 1][1] - prof[i][1], l = Math.hypot(dr, dy) || 1;
+    sn.push([dy / l, -dr / l]);
+  }
+  const start = mesh.count();
+  for (let i = 0; i < n - 1; i++) {
+    let n0 = sn[i], n1 = sn[i];
+    if (i > 0) {
+      const a = sn[i - 1], b = sn[i];
+      if (a[0] * b[0] + a[1] * b[1] > smoothCos) { const x = a[0] + b[0], y = a[1] + b[1], l = Math.hypot(x, y); n0 = [x / l, y / l]; }
+    }
+    if (i < n - 2) {
+      const a = sn[i], b = sn[i + 1];
+      if (a[0] * b[0] + a[1] * b[1] > smoothCos) { const x = a[0] + b[0], y = a[1] + b[1], l = Math.hypot(x, y); n1 = [x / l, y / l]; }
+    }
+    const base = mesh.count();
+    for (let j = 0; j <= seg; j++) {
+      const th = j / seg * 2 * Math.PI, c = Math.cos(th), s = Math.sin(th);
+      mesh.v(prof[i][0] * c, prof[i][1], prof[i][0] * s, n0[0] * c, n0[1], n0[0] * s, j / seg, i / (n - 1), mat);
+      mesh.v(prof[i + 1][0] * c, prof[i + 1][1], prof[i + 1][0] * s, n1[0] * c, n1[1], n1[0] * s, j / seg, (i + 1) / (n - 1), mat);
+    }
+    for (let j = 0; j < seg; j++) { const a = base + j * 2; mesh.quad(a, a + 1, a + 3, a + 2); }
+  }
+  mesh.xform(start, M);
+}
+
+function rrOutline(w, h, r, seg) {
+  const pts = [], nrm = [], hw = w / 2, hh = h / 2;
+  const cs = [[hw - r, -hh + r, -Math.PI / 2], [hw - r, hh - r, 0], [-hw + r, hh - r, Math.PI / 2], [-hw + r, -hh + r, Math.PI]];
+  for (const [cx, cy, a0] of cs) for (let i = 0; i <= seg; i++) {
+    const a = a0 + i / seg * Math.PI / 2;
+    pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); nrm.push([Math.cos(a), Math.sin(a)]);
+  }
+  return { pts, nrm };
+}
+
+// rounded-rectangle slab: local z from 0 to depth, chamfered top edge
+function addRRPrism(mesh, M, mat, w, h, r, depth, bevel, seg) {
+  const o = rrOutline(w, h, r, seg), n = o.pts.length, s = mesh.count();
+  const inner = rrOutline(w - 2 * bevel, h - 2 * bevel, Math.max(r - bevel, 0.01), seg);
+  for (let i = 0; i < n; i++) {
+    const [x, y] = o.pts[i], [nx, ny] = o.nrm[i], il = Math.hypot(nx, ny, 1);
+    mesh.v(x, y, 0, nx, ny, 0, 0, 0, mat);
+    mesh.v(x, y, depth - bevel, nx, ny, 0, 0, 0, mat);
+    mesh.v(inner.pts[i][0], inner.pts[i][1], depth, nx / il, ny / il, 1 / il, 0, 0, mat);
+  }
+  for (let i = 0; i < n; i++) {
+    const a = s + i * 3, b = s + ((i + 1) % n) * 3;
+    mesh.quad(a, b, b + 1, a + 1); mesh.quad(a + 1, b + 1, b + 2, a + 2);
+  }
+  const c = mesh.v(0, 0, depth, 0, 0, 1, 0, 0, mat), rs = mesh.count();
+  for (let i = 0; i < n; i++) mesh.v(inner.pts[i][0], inner.pts[i][1], depth, 0, 0, 1, 0, 0, mat);
+  for (let i = 0; i < n; i++) mesh.tri(c, rs + i, rs + (i + 1) % n);
+  mesh.xform(s, M);
+}
+
+// rounded-rectangle bezel with a rectangular opening and an inner wall going back down
+function addRRFrame(mesh, M, mat, ow, oh, or, iw, ih, ir, depth, innerDepth, seg) {
+  const o = rrOutline(ow, oh, or, seg), i = rrOutline(iw, ih, ir, seg), n = o.pts.length, s = mesh.count();
+  const ob = rrOutline(ow - 0.8, oh - 0.8, Math.max(or - 0.4, 0.01), seg), il = Math.SQRT2;
+  for (let k = 0; k < n; k++) {
+    const [x, y] = o.pts[k], [nx, ny] = o.nrm[k];
+    mesh.v(x, y, 0, nx, ny, 0, 0, 0, mat);
+    mesh.v(x, y, depth - 0.4, nx, ny, 0, 0, 0, mat);
+    mesh.v(ob.pts[k][0], ob.pts[k][1], depth, nx / il, ny / il, 1 / il, 0, 0, mat);
+    mesh.v(i.pts[k][0], i.pts[k][1], depth, 0, 0, 1, 0, 0, mat);
+    mesh.v(i.pts[k][0], i.pts[k][1], depth - innerDepth, -i.nrm[k][0], -i.nrm[k][1], 0, 0, 0, mat);
+  }
+  for (let k = 0; k < n; k++) {
+    const a = s + k * 5, b = s + ((k + 1) % n) * 5;
+    mesh.quad(a, b, b + 1, a + 1); mesh.quad(a + 1, b + 1, b + 2, a + 2);
+    mesh.quad(a + 2, b + 2, b + 3, a + 3); mesh.quad(a + 3, b + 3, b + 4, a + 4);
+  }
+  mesh.xform(s, M);
+}
+
+// flat quad in the local XY plane (normal +z). uvMode: 'n' -> -1..1, 'mm' -> millimetres, 'z' -> none
+function addQuad(mesh, M, mat, w, h, uvMode) {
+  const s = mesh.count(), hw = w / 2, hh = h / 2;
+  let u0 = -1, u1 = 1, v0 = -1, v1 = 1;
+  if (uvMode === 'mm') { u0 = -hw; u1 = hw; v0 = -hh; v1 = hh; }
+  if (uvMode === 'z') { u0 = u1 = v0 = v1 = 0; }
+  mesh.v(-hw, -hh, 0, 0, 0, 1, u0, v0, mat); mesh.v(hw, -hh, 0, 0, 0, 1, u1, v0, mat);
+  mesh.v(hw, hh, 0, 0, 0, 1, u1, v1, mat); mesh.v(-hw, hh, 0, 0, 0, 1, u0, v1, mat);
+  mesh.quad(s, s + 1, s + 2, s + 3);
+  mesh.xform(s, M);
+}
+
+function addQuadPts(mesh, mat, a, b, c, d, nrm) {
+  const s = mesh.count();
+  for (const p of [a, b, c, d]) mesh.v(p[0], p[1], p[2], nrm[0], nrm[1], nrm[2], 0, 0, mat);
+  mesh.quad(s, s + 1, s + 2, s + 3);
+}
+
+// ---- decals (silk-screen labels) -------------------------------------------------------------
+const ATLAS = 2048;
+function addDecal(mesh, M, r, mat = M_DECAL2) {
+  const s = mesh.count(), hw = r.mw / 2, hh = r.mh / 2;
+  const u0 = r.x / ATLAS, u1 = (r.x + r.w) / ATLAS, v0 = r.y / ATLAS, v1 = (r.y + r.h) / ATLAS;
+  mesh.v(-hw, -hh, 0, 0, 0, 1, u0, v1, mat); mesh.v(hw, -hh, 0, 0, 0, 1, u1, v1, mat);
+  mesh.v(hw, hh, 0, 0, 0, 1, u1, v0, mat); mesh.v(-hw, hh, 0, 0, 0, 1, u0, v0, mat);
+  mesh.quad(s, s + 1, s + 2, s + 3);
+  mesh.xform(s, M);
+}
+// decal lying in the local XZ plane (normal +y)
+function addDecalXZ(mesh, M, r, size, mat = M_DECAL2) {
+  const s = mesh.count(), h = size / 2;
+  const u0 = r.x / ATLAS, u1 = (r.x + r.w) / ATLAS, v0 = r.y / ATLAS, v1 = (r.y + r.h) / ATLAS;
+  mesh.v(-h, 0, -h, 0, 1, 0, u0, v0, mat); mesh.v(h, 0, -h, 0, 1, 0, u1, v0, mat);
+  mesh.v(h, 0, h, 0, 1, 0, u1, v1, mat); mesh.v(-h, 0, h, 0, 1, 0, u0, v1, mat);
+  mesh.quad(s, s + 1, s + 2, s + 3);
+  mesh.xform(s, M);
+}
+// decal wrapped around a cylinder of the given radius (axis = local y)
+function addCylDecal(mesh, r, radius, y0, y1, th0, th1, n = 28, mat = M_DECAL2) {
+  const s = mesh.count();
+  const u0 = r.x / ATLAS, u1 = (r.x + r.w) / ATLAS, v0 = r.y / ATLAS, v1 = (r.y + r.h) / ATLAS;
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, th = th0 + (th1 - th0) * t, c = Math.cos(th), sn = Math.sin(th), u = u0 + (u1 - u0) * t;
+    mesh.v(radius * c, y0, radius * sn, c, 0, sn, u, v1, mat);
+    mesh.v(radius * c, y1, radius * sn, c, 0, sn, u, v0, mat);
+  }
+  for (let i = 0; i < n; i++) { const a = s + i * 2; mesh.quad(a, a + 1, a + 3, a + 2); }
+}
+
+// ---- the camera ------------------------------------------------------------------------------
+function buildBodyMesh() {
+  const m = new Mesh(), { W, D, Hf, Hb, BASE, rv, rh } = DIM;
+  // wedge-shaped shell: a rounded box whose height tapers from back (Hb) to front (Hf)
+  addRoundBox(m, I4, M_BODY, W, Hb, D, [rv, rh, rv], 6, (mesh, s) => {
+    for (let i = s; i < mesh.count(); i++) {
+      const k = i * 3, y = mesh.p[k + 1], z = mesh.p[k + 2];
+      const sc = (Hb + (Hf - Hb) * (z + D / 2) / D) / Hb, dsc = (Hf - Hb) / (D * Hb), yy = y + Hb / 2;
+      mesh.p[k + 1] = BASE + yy * sc;
+      const nx = mesh.n[k], ny = mesh.n[k + 1], nz = mesh.n[k + 2];
+      const n2y = ny / sc, n2z = nz - yy * dsc / sc * ny, l = Math.hypot(nx, n2y, n2z);
+      mesh.n[k] = nx / l; mesh.n[k + 1] = n2y / l; mesh.n[k + 2] = n2z / l;
+    }
+  });
+  // recessed rubber plinth
+  addRoundBox(m, T(0, BASE / 2, 0), M_RUBBER, W - 18, BASE, D - 18, 2.5, 2);
+
+  // ---- front ----
+  const front = (x, y) => T(x, y, FRONT_Z);
+  addLathe(m, lensFrame(0), M_BLACK, [[28, -3], [28, 0.5], [27.2, 0.8], [0, 0.8]], 96);       // lens flange
+  addRRFrame(m, front(0, SLOT.y), M_BLACK, SLOT.w, SLOT.h, 1.6, SLOT.ow, SLOT.oh, 1.2, 1.2, 1.2, 3); // film exit
+  addQuad(m, mul(front(0, SLOT.y), T(0, 0, 0.04)), M_VOID, SLOT.ow + 0.4, SLOT.oh + 0.4, 'z');
+  addRRFrame(m, front(FLASH.x, FLASH.y), M_BLACK, 54, 28, 4, 49, 23, 2.5, 1.0, 1.0, 5);       // flash bezel
+  addQuad(m, mul(front(FLASH.x, FLASH.y), T(0, 0, 0.05)), M_FLASHWIN, 49.4, 23.4, 'mm');
+  addRRFrame(m, front(VF.x, VF.y), M_BLACK, 20, 16, 3, 15, 11, 1.5, 1.4, 1.3, 4);             // viewfinder
+  addQuad(m, mul(front(VF.x, VF.y), T(0, 0, 0.08)), M_FINDER, 15.2, 11.2, 'mm');
+  const mm = mul(T(METER.x, METER.y, FRONT_Z), RX(Math.PI / 2));                               // light meter
+  addLathe(m, mm, M_BLACK, [[4.6, -0.5], [4.6, 0.45], [4.35, 0.7], [3.25, 0.7], [3.0, 0.45], [3.0, -0.2]], 32);
+  let s0 = m.count();
+  addLathe(m, mm, M_MGLASS, [[3.0, -0.2], [2.2, 0.05], [1.2, 0.2], [0, 0.25]], 28);
+  m.setUV(s0, (x, y) => [x - METER.x, y - METER.y]);
+
+  // ---- top ----
+  addLathe(m, topFrame(SHUTTER.x, SHUTTER.z), M_BLACK, [[12.6, -1], [12.6, 1.1], [12.2, 1.5], [10.7, 1.5], [10.4, 1.2], [10.4, -1]], 64);
+  addLathe(m, topFrame(DIAL.x, DIAL.z), M_BLACK, [[17.6, -1], [17.6, 0.8], [17.1, 1.3], [0, 1.3]], 72);
+
+  // ---- right side: film compartment cavity, power key bezel, LED, hinge pins ----
+  const x0 = 52, x1 = 78, y0 = DOOR.y0, y1 = DOOR.y0 + DOOR.h, z0 = DOOR.z0, z1 = DOOR.z0 + DOOR.len;
+  addQuadPts(m, M_CAVITY, [x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1], [1, 0, 0]);
+  addQuadPts(m, M_CAVITY, [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, 1, 0]);
+  addQuadPts(m, M_CAVITY, [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], [0, -1, 0]);
+  addQuadPts(m, M_CAVITY, [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [0, 0, 1]);
+  addQuadPts(m, M_CAVITY, [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, -1]);
+  for (const z of [-22, 20]) addRoundBox(m, T(65, y0 + 0.9, z), M_METAL, 25, 1.6, 3, 0.6, 1);  // guide rails
+  const side = (y, z) => mul(T(78, y, z), RY(Math.PI / 2));
+  const sideOut = (y, z) => mul(side(y, z), RX(Math.PI / 2));          // lathe axis (local +y) points out of the side face
+  addRRFrame(m, side(KEY.y, KEY.z), M_BLACK, 23.5, 12.5, 6.25, 20.6, 9.6, 4.8, 0.7, 0.7, 8);
+  addLathe(m, sideOut(KEY.y, KEY.z - 17), M_LED, [[1.4, -0.3], [1.4, 0.22], [1.05, 0.52], [0, 0.62]], 24);
+  for (const y of [21, 56]) addLathe(m, T(78.2, y, DOOR.z0), M_METAL, [[0, 0], [0.8, 0], [1.0, 0.2], [1.0, 6.8], [0.8, 7], [0, 7]], 16);
+
+  // ---- back ----
+  const back = (x, y) => mul(T(x, y, BACK_Z), RY(Math.PI));
+  addRRFrame(m, back(SCREEN.x, SCREEN.y), M_BLACK, 56, 32, 3.5, 48, 24, 1.5, 1.2, 1.1, 5);     // display bezel
+  addRRFrame(m, back(EYE.x, EYE.y), M_RUBBER, 20, 16, 4.5, 11, 8, 1.5, 3.2, 3.0, 5);           // eyepiece
+  addQuad(m, mul(back(EYE.x, EYE.y), T(0, 0, 0.1)), M_FINDER, 11.2, 8.2, 'mm');
+  addRRPrism(m, back(GRIP.x, GRIP.y), M_GRIP, 24, 44, 4, 0.9, 0.35, 5);                        // thumb grip
+  return m;
+}
+
+function buildBarrelMesh() {
+  const m = new Mesh();
+  addLathe(m, I4, M_BLACK, [[24.5, -24], [24.5, 6.4]], 96);
+  addLathe(m, I4, M_BLACK, [[28.0, 0.8], [24.5, 3.4]], 96);                          // conical mount ring
+  addLathe(m, I4, M_METAL, [[24.5, -13.5], [24.95, -13.5], [24.95, -11.5], [24.5, -11.5]], 96);
+  addLathe(m, I4, M_BLACK, [[20.5, 6.3], [20.5, 8.0], [0, 8.0]], 72);
+  addLathe(m, I4, M_METAL, [[20.5, 8.0], [20.5, 8.2], [19.0, 8.2], [19.0, 8.0]], 72);
+  addLathe(m, I4, M_BLACK, [[17.6, 7.9], [17.6, 9.0], [17.2, 9.4], [15.6, 9.4], [15.2, 9.0], [15.2, 7.5]], 72);
+  const pts = [];
+  for (let i = 0; i <= 8; i++) { const r = 15.2 * (1 - i / 8); pts.push([r, 7.6 + 1.5 * (1 - (r / 15.2) ** 2)]); }
+  const s = m.count();
+  addLathe(m, I4, M_GLASS, pts, 72);
+  m.setUV(s, (x, y, z) => [x, -z]);
+  return m;
+}
+
+function buildRingMesh() {
+  const m = new Mesh();
+  addLathe(m, I4, M_RING, [[24.5, 3.4], [26.5, 3.4], [26.5, 5.9], [26.1, 6.5], [20.5, 6.5]], 96);
+  return m;
+}
+
+function buildDialMesh() {
+  const m = new Mesh();
+  addLathe(m, I4, M_METAL, [[15, 1.3], [15, 9.6], [14.3, 10.4], [0, 10.4]], 96);
+  return m;
+}
+
+function buildShutterMesh() {
+  const m = new Mesh();
+  addLathe(m, I4, M_ORANGE, [[9.8, -3], [9.8, 3.7], [9.3, 4.4], [6.5, 4.7], [3.2, 4.88], [0, 4.95]], 64, 0.9);
+  return m;
+}
+
+function buildKeyMesh() {
+  const m = new Mesh();
+  addRRPrism(m, T(0, 0, -2), M_KEY, 20, 9, 4.5, 3.6, 0.5, 8);
+  return m;
+}
+
+function buildDoorMesh() {
+  const m = new Mesh();
+  addRoundBox(m, T(-1.2, DOOR.h / 2, DOOR.len / 2), M_DOOR, 3, DOOR.h, DOOR.len, 0.8, 2);
+  // (the outer face ends up 0.6 mm proud of the shell; the black liner sits just behind it)
+  addRoundBox(m, T(-2.75, DOOR.h / 2, DOOR.len / 2), M_BLACK, 0.3, DOOR.h - 4, DOOR.len - 4, 0.12, 1);
+  addRRPrism(m, mul(T(0.3, DOOR.h / 2, DOOR.len - 7), RY(Math.PI / 2)), M_BLACK, 3.6, 14, 1.8, 0.5, 0.2, 6);
+  return m;
+}
+
+function buildCassetteMesh() {
+  const m = new Mesh();
+  addRoundBox(m, T(64.25, 42, -1), M_CASS, 22.5, 50, 80, 2.2, 3);
+  return m;
+}
+
+function buildScreenMesh() {
+  const m = new Mesh();
+  addQuad(m, I4, M_SCREEN, 48, 24, 'n');
+  return m;
+}
+
+function buildPhotoMesh() {
+  const m = new Mesh();
+  addRoundBox(m, I4, M_PHOTO, PHOTO.w, PHOTO.t, PHOTO.l, 0.4, 2);
+  return m;
+}
+
+function buildGroundMesh() {
+  const m = new Mesh();
+  addQuad(m, RX(-Math.PI / 2), M_GROUND, 12000, 12000, 'z');
+  return m;
+}
+
+function buildDecalMeshes(R) {
+  const body = new Mesh(), barrel = new Mesh(), ring = new Mesh(), door = new Mesh(), cass = new Mesh();
+  const F = (x, y) => T(x, y, FRONT_Z + 0.06);
+  const D1 = M_DECAL;                                 // labels printed on the shell share its contact occlusion
+  addDecal(body, F(40, 36.2), R.brand, D1);
+  addDecal(body, F(40, 27.9), R.instant, D1);
+  addDecal(body, F(40, 23.4), R.spec, D1);
+  addDecal(body, F(-58, 29.5), R.autofocus, D1);
+  addDecal(body, mul(topDecalFrame(DIAL.x, DIAL.z), T(0, 0, 0.06)), R.dial, D1);
+  addDecal(body, mul(T(78.06, KEY.y - 10, KEY.z), RY(Math.PI / 2)), R.power, D1);
+  addDecal(body, mul(T(46, 86, BACK_Z - 0.06), RY(Math.PI)), R.backBrand, D1);
+  addDecal(body, mul(T(46, 78.6, BACK_Z - 0.06), RY(Math.PI)), R.backSmall, D1);
+  addDecal(door, mul(T(0.36, DOOR.h / 2, DOOR.len / 2 - 4), RY(Math.PI / 2)), R.film);
+  addDecal(cass, mul(T(75.56, 42, -1), RY(Math.PI / 2)), R.cassette);
+  addDecalXZ(ring, T(0, 6.56, 0), R.ringScale, 55);
+  return { body, barrel, ring, door, cass };
+}
+// ============================================================================
+//  labels — silk-screen text rasterised with Canvas 2D into a single texture atlas
+// ============================================================================
+function buildLabelAtlas(gl) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = ATLAS;
+  const g = cv.getContext('2d');
+  const FONT = '"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif';
+  const INK = '#2b2a28', PALE = '#e9e7e0', rad = a => a * Math.PI / 180;
+  const R = {};
+  const reg = (name, x, y, w, h, mw, mh) => { R[name] = { x, y, w, h, mw, mh }; };
+  // draws tracked, horizontally centred text; (cx, cy) is the centre of the cap height
+  function txt(str, cx, cy, px, opt = {}) {
+    const { weight = 700, track = 0, color = INK } = opt;
+    g.font = `${weight} ${px}px ${FONT}`; g.fillStyle = color; g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+    const chars = [...str], ws = chars.map(c => g.measureText(c).width);
+    const total = ws.reduce((a, b) => a + b, 0) + track * px * (chars.length - 1);
+    let x = cx - total / 2;
+    chars.forEach((c, i) => { g.fillText(c, x, cy + px * 0.36); x += ws[i] + track * px; });
+    return total;
+  }
+  const rrect = (x, y, w, h, r) => {
+    g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+  };
+
+  // front: brand + INSTANT
+  reg('brand', 0, 0, 900, 220, 27, 6.6);
+  txt('HELIO', 450, 110, 214, { track: 0.10 });
+  reg('instant', 0, 240, 900, 90, 27, 2.7);
+  txt('INSTANT', 450, 285, 76, { track: 0.46 });
+  reg('spec', 0, 350, 900, 100, 27, 3.0);
+  txt('116mm f/11', 450, 400, 68, { weight: 500, track: 0.30 });
+  // front: AUTO FOCUS
+  reg('autofocus', 0, 470, 520, 230, 15.6, 6.9);
+  txt('AUTO', 260, 540, 86, { track: 0.14 });
+  txt('FOCUS', 260, 630, 86, { track: 0.14 });
+  // top: exposure dial scale (0 is towards the front of the camera, i.e. the bottom of the image)
+  reg('dial', 1120, 0, 928, 928, 50, 50);
+  {
+    const cx = 1120 + 464, cy = 464, ppm = 928 / 50;
+    g.strokeStyle = INK; g.lineCap = 'butt';
+    for (let a = -72; a <= 72; a += 12) {
+      const major = a % 36 === 0, r0 = (major ? 19.0 : 19.9) * ppm, r1 = 21.2 * ppm;
+      g.lineWidth = (major ? 0.42 : 0.24) * ppm;
+      g.beginPath(); g.moveTo(cx + r0 * Math.sin(rad(a)), cy + r0 * Math.cos(rad(a)));
+      g.lineTo(cx + r1 * Math.sin(rad(a)), cy + r1 * Math.cos(rad(a))); g.stroke();
+    }
+    for (let lv = -2; lv <= 2; lv++) {
+      const a = rad(lv * 36), r = 23.7 * ppm;
+      txt(lv > 0 ? '+' + lv : String(lv), cx + r * Math.sin(a), cy + r * Math.cos(a), 50, { weight: 600 });
+    }
+    txt('DARK', cx - 19.6 * ppm, cy - 8 * ppm, 36, { track: 0.12 });
+    txt('LIGHT', cx + 19.6 * ppm, cy - 8 * ppm, 36, { track: 0.12 });
+  }
+  // lens: focus distance scale on the rotating ring
+  reg('ringScale', 1120, 944, 880, 880, 55, 55);
+  {
+    const cx = 1120 + 440, cy = 944 + 440, ppm = 16;
+    g.strokeStyle = PALE; g.lineCap = 'butt';
+    for (let a = 0; a < 360; a += 6) {
+      const major = a % 30 === 0, r0 = (major ? 21.7 : 22.4) * ppm, r1 = 23.4 * ppm;
+      g.lineWidth = (major ? 0.28 : 0.16) * ppm;
+      g.beginPath(); g.moveTo(cx + r0 * Math.sin(rad(a)), cy - r0 * Math.cos(rad(a)));
+      g.lineTo(cx + r1 * Math.sin(rad(a)), cy - r1 * Math.cos(rad(a))); g.stroke();
+    }
+    for (const [a, label] of [[-60, '0.6'], [-30, '1'], [0, '1.5'], [30, '3'], [60, null]]) {
+      const r = 24.9 * ppm;
+      g.save(); g.translate(cx + r * Math.sin(rad(a)), cy - r * Math.cos(rad(a))); g.rotate(rad(a));
+      if (label) txt(label, 0, 0, 31, { color: PALE, weight: 500, track: 0.06 });
+      else {
+        g.lineWidth = 0.2 * ppm;
+        g.beginPath(); g.arc(-0.62 * ppm, 0, 0.62 * ppm, 0, Math.PI * 2); g.stroke();
+        g.beginPath(); g.arc(0.62 * ppm, 0, 0.62 * ppm, 0, Math.PI * 2); g.stroke();
+      }
+      g.restore();
+    }
+  }
+  // side: POWER  (kept clear of the AUTO FOCUS block, which reaches down to y = 700)
+  reg('power', 0, 1190, 480, 90, 12, 2.25);
+  txt('POWER', 240, 1235, 62, { track: 0.22 });
+  // film door: FILM + arrow pointing at the free edge
+  reg('film', 0, 710, 640, 200, 32, 10);
+  txt('FILM', 350, 810, 112, { track: 0.2 });
+  g.fillStyle = INK; g.beginPath(); g.moveTo(56, 810); g.lineTo(128, 762); g.lineTo(128, 858); g.closePath(); g.fill();
+  // back: model name
+  reg('backBrand', 0, 930, 640, 150, 28, 6.56);
+  txt('HELIO 8', 320, 1005, 116, { track: 0.1 });
+  reg('backSmall', 0, 1100, 640, 70, 28, 3.06);
+  txt('INSTANT CAMERA', 320, 1135, 42, { weight: 500, track: 0.24 });
+  // film cassette sticker
+  reg('cassette', 0, 1300, 800, 480, 50, 30);
+  {
+    const x0 = 0, y0 = 1300, w = 800, h = 480;
+    g.fillStyle = '#d6d3cb'; rrect(x0 + 6, y0 + 6, w - 12, h - 12, 26); g.fill();
+    g.save(); g.clip(); g.fillStyle = '#1f1e1d'; g.fillRect(x0, y0, w, 124); g.restore();
+    txt('HELIO', x0 + w / 2, y0 + 64, 66, { color: PALE, track: 0.3 });
+    txt('INSTANT', x0 + 270, y0 + 218, 92, { track: 0.1 });
+    txt('FILM', x0 + 270, y0 + 318, 92, { track: 0.1 });
+    g.strokeStyle = INK; g.lineWidth = 7; g.beginPath(); g.arc(x0 + 640, y0 + 268, 92, 0, Math.PI * 2); g.stroke();
+    txt('8', x0 + 640, y0 + 268, 150);
+    txt('8 EXPOSURES · 116mm', x0 + w / 2, y0 + 425, 34, { weight: 500, track: 0.2 });
+  }
+
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, ATLAS, ATLAS, 0, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const an = gl.getExtension('EXT_texture_filter_anisotropic');
+  if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+  return { tex, regions: R };
+}
+// ============================================================================
+//  shaders — hand-written GLSL ES 3.00
+// ============================================================================
+const norm3 = v => { const l = Math.hypot(v[0], v[1], v[2]); return v.map(x => x / l); };
+// studio softboxes, defined in view space so the camera is always nicely lit while it turns
+const KEY_V = norm3([-0.55, 0.72, 0.42]);
+const FILL_V = norm3([0.80, 0.22, 0.56]);
+const RIM_V = norm3([0.15, 0.86, -0.48]);
+const glf = v => Number(v).toFixed(4);
+const glv2 = (a, b) => `vec2(${glf(a)}, ${glf(b)})`;
+const matDefines = Object.entries({
+  M_BODY, M_BLACK, M_ORANGE, M_METAL, M_GLASS, M_FLASHWIN, M_RUBBER, M_SCREEN, M_PHOTO, M_DECAL, M_GROUND, M_VOID,
+  M_FINDER, M_LED, M_RING, M_CAVITY, M_CASS, M_GRIP, M_KEY, M_MGLASS, M_DECAL2, M_DOOR,
+}).map(([n, v]) => `#define ${n} ${v}`).join('\n');
+
+// 5x7 dot-matrix font, packed two ints per glyph (rows 0-3 / rows 4-6, 5 bits per row)
+const GLYPH_ORDER = ' 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-+.';
+const GLYPHS = {
+  ' ': '..... ..... ..... ..... ..... ..... .....',
+  '0': '.###. #...# #..## #.#.# ##..# #...# .###.', '1': '..#.. .##.. ..#.. ..#.. ..#.. ..#.. .###.',
+  '2': '.###. #...# ....# ...#. ..#.. .#... #####', '3': '####. ....# ....# .###. ....# ....# ####.',
+  '4': '...#. ..##. .#.#. #..#. ##### ...#. ...#.', '5': '##### #.... ####. ....# ....# #...# .###.',
+  '6': '..##. .#... #.... ####. #...# #...# .###.', '7': '##### ....# ...#. ..#.. .#... .#... .#...',
+  '8': '.###. #...# #...# .###. #...# #...# .###.', '9': '.###. #...# #...# .#### ....# ...#. .##..',
+  'A': '.###. #...# #...# ##### #...# #...# #...#', 'B': '####. #...# #...# ####. #...# #...# ####.',
+  'C': '.###. #...# #.... #.... #.... #...# .###.', 'D': '####. #...# #...# #...# #...# #...# ####.',
+  'E': '##### #.... #.... ####. #.... #.... #####', 'F': '##### #.... #.... ####. #.... #.... #....',
+  'G': '.###. #...# #.... #.### #...# #...# .###.', 'H': '#...# #...# #...# ##### #...# #...# #...#',
+  'I': '.###. ..#.. ..#.. ..#.. ..#.. ..#.. .###.', 'J': '..### ...#. ...#. ...#. ...#. #..#. .##..',
+  'K': '#...# #..#. #.#.. ##... #.#.. #..#. #...#', 'L': '#.... #.... #.... #.... #.... #.... #####',
+  'M': '#...# ##.## #.#.# #.#.# #...# #...# #...#', 'N': '#...# ##..# #.#.# #..## #...# #...# #...#',
+  'O': '.###. #...# #...# #...# #...# #...# .###.', 'P': '####. #...# #...# ####. #.... #.... #....',
+  'Q': '.###. #...# #...# #...# #.#.# #..#. .##.#', 'R': '####. #...# #...# ####. #.#.. #..#. #...#',
+  'S': '.#### #.... #.... .###. ....# ....# ####.', 'T': '##### ..#.. ..#.. ..#.. ..#.. ..#.. ..#..',
+  'U': '#...# #...# #...# #...# #...# #...# .###.', 'V': '#...# #...# #...# #...# #...# .#.#. ..#..',
+  'W': '#...# #...# #...# #.#.# #.#.# ##.## #...#', 'X': '#...# #...# .#.#. ..#.. .#.#. #...# #...#',
+  'Y': '#...# #...# .#.#. ..#.. ..#.. ..#.. ..#..', 'Z': '##### ....# ...#. ..#.. .#... #.... #####',
+  '-': '..... ..... ..... ##### ..... ..... .....', '+': '..... ..#.. ..#.. ##### ..#.. ..#.. .....',
+  '.': '..... ..... ..... ..... ..... .##.. .##..',
+};
+const glyphIndex = ch => Math.max(0, GLYPH_ORDER.indexOf(ch));
+const FONT_INTS = (() => {
+  const out = [];
+  for (const ch of GLYPH_ORDER) {
+    const rows = GLYPHS[ch].split(' ');
+    let a = 0, b = 0;
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 5; c++) if (rows[r][c] === '#') a |= 1 << (r * 5 + (4 - c));
+    for (let r = 4; r < 7; r++) for (let c = 0; c < 5; c++) if (rows[r][c] === '#') b |= 1 << ((r - 4) * 5 + (4 - c));
+    out.push(a, b);
+  }
+  return out;
+})();
+
+const VS_MAIN = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNor;
+layout(location=2) in vec2 aUV;
+layout(location=3) in float aMat;
+uniform mat4 uModel;
+uniform mat4 uViewProj;
+uniform mat3 uNormalMat;
+out vec3 vLocal;
+out vec3 vNorL;
+out vec3 vWorld;
+out vec3 vNorW;
+out vec2 vUV;
+flat out int vMat;
+void main() {
+  vec4 wp = uModel * vec4(aPos, 1.0);
+  vWorld = wp.xyz;
+  vLocal = aPos;
+  vNorL = aNor;
+  vNorW = uNormalMat * aNor;
+  vUV = aUV;
+  vMat = int(aMat + 0.5);
+  gl_Position = uViewProj * wp;
+}`;
+
+// the main shader is compiled once per material group (VARIANT), so that no pixel ever pays for
+// the code of the other materials
+const fsMain = variant => `#version 300 es
+#define VARIANT ${variant}
+precision highp float;
+precision highp int;
+precision highp sampler2DShadow;
+#define PI 3.14159265359
+${matDefines}
+
+in vec3 vLocal;
+in vec3 vNorL;
+in vec3 vWorld;
+in vec3 vNorW;
+in vec2 vUV;
+flat in int vMat;
+out vec4 outColor;
+
+uniform vec3 uCamPos;
+uniform mat3 uEnvRot;          // world -> studio (view) space
+uniform vec3 uKeyDir;          // world space, towards the lights
+uniform vec3 uFillDir;
+uniform vec3 uRimDir;
+uniform vec4 uFlash;           // xyz: flash position, w: intensity
+uniform float uExposure;
+uniform float uTime;
+uniform mat4 uShadowMat;
+uniform vec4 uShadowParams;    // texel, depth range (mm), texel size (mm), light size
+uniform sampler2DShadow uShadowMap;
+uniform sampler2D uShadowRaw;
+uniform sampler2D uLabelTex;
+uniform float uDoorOpen;
+uniform vec4 uScreenA;         // on, count, exposure level (0..4), battery bars
+uniform vec4 uScreenB;         // flash state, charge, blink clock, mode
+uniform float uBoot;
+uniform int uText1[15];        // 12 chars of status text + "EXP"
+uniform vec4 uPhoto;           // seed, development, exposure
+uniform vec4 uPhotoA[16];      // x, z, yaw, visible
+uniform vec4 uPhotoB[16];      // half width, half length, height, -
+uniform int uPhotoCount;
+uniform float uLed;
+
+const vec3 CREAM = vec3(0.800, 0.740, 0.630);
+const vec3 ORANGE = vec3(0.880, 0.115, 0.012);
+const vec3 PAPER = vec3(0.780, 0.765, 0.730);
+const vec3 LCD = vec3(0.62, 1.0, 0.80);
+const vec2 LENS_C = ${glv2(LENS.x, LENS.y)};
+const vec2 FLASH_C = ${glv2(FLASH.x, FLASH.y)};
+const vec2 VF_C = ${glv2(VF.x, VF.y)};
+const vec2 METER_C = ${glv2(METER.x, METER.y)};
+const vec2 SLOT_C = ${glv2(0, SLOT.y)};
+const vec2 SHUTTER_C = ${glv2(SHUTTER.x, SHUTTER.z)};
+const vec2 DIAL_C = ${glv2(DIAL.x, DIAL.z)};
+const vec2 DOOR_C = ${glv2(DOOR.z0 + DOOR.len / 2, DOOR.y0 + DOOR.h / 2)};
+const vec2 DOOR_HS = ${glv2(DOOR.len / 2, DOOR.h / 2)};
+const vec2 PKEY_C = ${glv2(KEY.z, KEY.y)};
+const vec2 SCR_C = ${glv2(SCREEN.x, SCREEN.y)};
+const vec2 EYE_C = ${glv2(EYE.x, EYE.y)};
+const vec2 GRIP_C = ${glv2(GRIP.x, GRIP.y)};
+
+// ---------------------------------------------------------------- utilities
+// smoothstep that is also well defined for reversed edges (edge0 > edge1)
+float ss(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
+float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
+float vnoise3(vec3 p) {
+  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h31(i), h31(i + vec3(1, 0, 0)), f.x), mix(h31(i + vec3(0, 1, 0)), h31(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(h31(i + vec3(0, 0, 1)), h31(i + vec3(1, 0, 1)), f.x), mix(h31(i + vec3(0, 1, 1)), h31(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float sdBox(vec2 p, vec2 b) { vec2 d = abs(p) - b; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
+float sdRBox(vec2 p, vec2 b, float r) { return sdBox(p, b - r) - r; }
+float sdSeg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h); }
+vec3 encodeHDR(vec3 c) { c = max(c, 0.0); return sqrt(c / (1.0 + c)); }
+
+// ---------------------------------------------------------------- studio environment (procedural)
+// softbox: a rectangular emitter on the unit sphere, blurred according to roughness
+float sbox(vec3 d, vec3 c, vec3 u, vec3 v, vec2 hs, float blur) {
+  float t = dot(d, c);
+  vec2 p = vec2(dot(d, u), dot(d, v)) / max(t, 0.05);
+  float w = 0.025 + blur * 0.85;
+  vec2 q = 1.0 - smoothstep(hs - w, hs + w, abs(p));
+  float nrm = (hs.x * hs.y) / ((hs.x + 0.6 * w) * (hs.y + 0.6 * w));
+  return q.x * q.y * nrm * smoothstep(0.0, 0.15, t);
+}
+const vec3 KEY_C = vec3(${KEY_V.map(glf).join(', ')});
+const vec3 KEY_U = normalize(cross(vec3(0.0, 1.0, 0.0), KEY_C));
+const vec3 KEY_V = cross(KEY_C, KEY_U);
+const vec3 FILL_C = vec3(${FILL_V.map(glf).join(', ')});
+const vec3 FILL_U = normalize(cross(vec3(0.0, 1.0, 0.0), FILL_C));
+const vec3 FILL_V = cross(FILL_C, FILL_U);
+const vec3 RIM_C = vec3(${RIM_V.map(glf).join(', ')});
+const vec3 RIM_U = normalize(cross(vec3(0.0, 1.0, 0.0), RIM_C));
+const vec3 RIM_V = cross(RIM_C, RIM_U);
+vec3 studio(vec3 d, float rough, float keyVis) {
+  float blur = rough * rough;
+  vec3 col = mix(vec3(0.34, 0.35, 0.37), vec3(0.16, 0.165, 0.18), smoothstep(-0.1, 0.9, d.y));
+  col = mix(col, vec3(0.62, 0.60, 0.57), 1.0 - smoothstep(-0.03 - blur * 0.5, 0.03 + blur * 0.5, d.y));   // white paper floor
+  col += vec3(7.5, 7.3, 7.0) * keyVis * sbox(d, KEY_C, KEY_U, KEY_V, vec2(0.50, 0.38), blur);
+  col += vec3(2.2, 2.35, 2.6) * sbox(d, FILL_C, FILL_U, FILL_V, vec2(0.30, 0.50), blur);
+  col += vec3(3.6, 3.4, 3.1) * sbox(d, RIM_C, RIM_U, RIM_V, vec2(0.95, 0.16), blur);
+  return col;
+}
+
+// ---------------------------------------------------------------- soft shadows (PCSS)
+const vec2 PD[16] = vec2[16](
+  vec2(-0.94201624, -0.39906216), vec2(0.94558609, -0.76890725), vec2(-0.094184101, -0.92938870), vec2(0.34495938, 0.29387760),
+  vec2(-0.91588581, 0.45771432), vec2(-0.81544232, -0.87912464), vec2(-0.38277543, 0.27676845), vec2(0.97484398, 0.75648379),
+  vec2(0.44323325, -0.97511554), vec2(0.53742981, -0.47373420), vec2(-0.26496911, -0.41893023), vec2(0.79197514, 0.19090188),
+  vec2(-0.24188840, 0.99706507), vec2(-0.81409955, 0.91437590), vec2(0.19984126, 0.78641367), vec2(0.14383161, -0.14100790));
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+float shadowKey(vec3 P, vec3 N, float NoL, float soft) {
+  vec3 Pb = P + N * (0.30 + 1.4 * (1.0 - NoL));
+  vec3 s = (uShadowMat * vec4(Pb, 1.0)).xyz;
+  if (s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0 || s.z > 1.0) return 1.0;
+  float ang = ign(gl_FragCoord.xy) * 6.2831853;
+  float ca = cos(ang), sa = sin(ang);
+  mat2 rot = mat2(ca, -sa, sa, ca);
+  float tx = uShadowParams.x;
+  float zb = 0.0, nb = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float d = textureLod(uShadowRaw, s.xy + rot * PD[i * 2] * (6.0 * soft) * tx, 0.0).r;
+    if (d < s.z - 0.0006) { zb += d; nb += 1.0; }
+  }
+  if (nb < 0.5) return 1.0;
+  zb /= nb;
+  float pen = clamp((s.z - zb) * uShadowParams.y * uShadowParams.w / uShadowParams.z, 0.9, 26.0) * soft;
+  float sum = 0.0;
+  for (int i = 0; i < 16; i++) sum += textureLod(uShadowMap, vec3(s.xy + rot * PD[i] * pen * tx, s.z - 0.0005), 0.0);
+  return sum / 16.0;
+}
+
+// ---------------------------------------------------------------- PBR
+vec3 gB;            // anisotropy axis (set by the brushed-metal material)
+float gAniso;
+float gSpec = 1.0;   // environment reflection scale
+vec2 envBRDF(float rough, float NoV) {
+  const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+  const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+  vec4 r = rough * c0 + c1;
+  float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
+  return vec2(-1.04, 1.04) * a004 + r.zw;
+}
+vec3 shadePBR(vec3 P, vec3 N, vec3 V, vec3 albedo, float rough, float metal, vec3 f0, float ao, float keySh, vec3 em) {
+  float NoV = clamp(dot(N, V), 1e-3, 1.0);
+  vec3 R = reflect(-V, N);
+  vec3 irr = mix(vec3(0.26, 0.26, 0.27), vec3(0.42, 0.415, 0.40), N.y * 0.5 + 0.5) * ao;       // studio bounce, brighter from above
+  irr += vec3(0.70, 0.69, 0.67) * clamp(dot(N, uKeyDir) * 0.8 + 0.2, 0.0, 1.0) * keySh;
+  irr += vec3(0.12, 0.125, 0.14) * clamp(dot(N, uFillDir) * 0.7 + 0.3, 0.0, 1.0) * ao;
+  irr += vec3(0.16, 0.155, 0.15) * clamp(dot(N, uRimDir) * 0.7 + 0.3, 0.0, 1.0) * ao;
+  vec3 col = albedo * (1.0 - metal) * irr;
+  vec2 ab = envBRDF(rough, NoV);
+  vec3 F0 = mix(f0, albedo, metal);
+  float so = clamp(pow(NoV + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
+  float kv = mix(0.2, 1.0, keySh);
+  vec3 env;
+  if (gAniso > 0.0) {
+    env = vec3(0.0);
+    for (int i = 0; i < 5; i++) {
+      float t = float(i) * 0.5 - 1.0;
+      env += studio(uEnvRot * normalize(R + gB * t * gAniso), rough, kv) * (1.0 - 0.35 * abs(t));
+    }
+    env *= 0.25;
+  } else {
+    env = studio(uEnvRot * R, rough, kv);
+  }
+  col += env * (F0 * ab.x + ab.y) * so * gSpec;
+  if (uFlash.w > 0.002) {
+    vec3 Lf = uFlash.xyz - P; float d2 = dot(Lf, Lf); Lf *= inversesqrt(d2);
+    vec3 fc = vec3(1.0, 0.97, 0.92) * uFlash.w * 1400.0 / (d2 + 3000.0) * ss(56.0, 64.0, P.z) * max(dot(N, Lf), 0.0);
+    col += albedo * (1.0 - metal) * fc + F0 * fc * pow(max(dot(N, normalize(Lf + V)), 0.0), 2.0 / (rough * rough + 0.01)) * 0.08;
+  }
+  return col + em;
+}
+
+// contact / crease occlusion on the shell, analytic from the part footprints
+float aoBody(vec3 p, vec3 n) {
+  float ao = 1.0;
+  if (n.z > 0.7) {
+    ao *= mix(0.50, 1.0, ss(0.0, 7.0, length(p.xy - LENS_C) - 28.0));
+    ao *= mix(0.58, 1.0, ss(0.0, 5.0, sdRBox(p.xy - FLASH_C, vec2(27.0, 14.0), 4.0)));
+    ao *= mix(0.58, 1.0, ss(0.0, 4.0, sdRBox(p.xy - VF_C, vec2(10.0, 8.0), 3.0)));
+    ao *= mix(0.58, 1.0, ss(0.0, 4.0, sdRBox(p.xy - SLOT_C, vec2(62.0, 3.25), 1.6)));
+    ao *= mix(0.58, 1.0, ss(0.0, 3.0, length(p.xy - METER_C) - 4.6));
+  } else if (n.y > 0.7) {
+    ao *= mix(0.55, 1.0, ss(0.0, 4.0, length(p.xz - SHUTTER_C) - 12.6));
+    ao *= mix(0.55, 1.0, ss(0.0, 4.0, length(p.xz - DIAL_C) - 17.6));
+  } else if (n.x > 0.7) {
+    ao *= mix(0.60, 1.0, ss(0.0, 3.0, sdRBox(p.zy - PKEY_C, vec2(11.75, 6.25), 6.25)));
+  } else if (n.z < -0.7) {
+    ao *= mix(0.55, 1.0, ss(0.0, 4.0, sdRBox(p.xy - SCR_C, vec2(28.0, 16.0), 3.5)));
+    ao *= mix(0.55, 1.0, ss(0.0, 4.0, sdRBox(p.xy - EYE_C, vec2(10.0, 8.0), 4.5)));
+    ao *= mix(0.60, 1.0, ss(0.0, 3.0, sdRBox(p.xy - GRIP_C, vec2(12.0, 22.0), 4.0)));
+  }
+  return ao * mix(0.55, 1.0, ss(7.0, 24.0, p.y));
+}
+
+// ---------------------------------------------------------------- lens glass with coating
+vec3 shadeLensGlass(vec3 P, vec3 N, vec3 V, vec2 q, float R) {
+  float NoV = clamp(dot(N, V), 0.0, 1.0);
+  vec3 coat = mix(vec3(0.95, 0.42, 1.0), vec3(0.35, 1.0, 0.62), ss(0.25, 0.85, NoV));
+  coat = mix(coat, vec3(1.0, 0.78, 0.40), ss(0.80, 1.0, NoV) * 0.55);
+  float F = 0.045 + 0.955 * pow(1.0 - NoV, 5.0);
+  vec3 spec = studio(uEnvRot * reflect(-V, N), 0.035, 1.0) * coat * F;
+  vec3 N2 = normalize(N + vec3(0.12, -0.08, 0.0) * (1.0 - NoV));
+  vec3 spec2 = studio(uEnvRot * reflect(-V, N2), 0.10, 1.0) * vec3(0.50, 0.70, 1.0) * 0.05;
+  vec3 Vl = refract(-V, N, 0.66);
+  vec2 par = q + Vl.xy * (7.0 / max(-Vl.z, 0.3));
+  float r1 = length(par) / R;
+  vec3 inner = vec3(0.003, 0.004, 0.008);
+  inner += vec3(0.030, 0.034, 0.045) * ss(0.045, 0.0, abs(r1 - 0.80));
+  inner += vec3(0.020, 0.024, 0.034) * ss(0.035, 0.0, abs(r1 - 0.58));
+  inner += vec3(0.014, 0.018, 0.028) * ss(0.035, 0.0, abs(r1 - 0.36));
+  inner += vec3(0.012, 0.006, 0.024) * ss(0.30, 0.20, r1);
+  inner += vec3(0.05, 0.055, 0.07) * ss(0.03, 0.0, abs(length(q) / R - 0.975));
+  return inner + spec + spec2;
+}
+
+// ---------------------------------------------------------------- translucent flash window with Fresnel ridges
+vec3 shadeFlashWindow(vec3 P, vec3 N, vec3 V) {
+  vec2 p = vUV;                                    // millimetres from the centre of the pane
+  float NoV = clamp(dot(N, V), 0.0, 1.0);
+  float ridge = cos(p.y * 6.2831853 / 1.3);        // horizontal prisms on the inner face
+  vec3 Nr = normalize(N + vec3(0.0, 1.0, 0.0) * ridge * 0.42);
+  vec3 Vl = refract(-V, Nr, 0.78);
+  vec2 q = p + Vl.xy * (6.0 / max(-dot(Vl, N), 0.3));
+  vec3 Nrf = normalize(N + vec3(0.0, 1.0, 0.0) * cos(q.y * 6.2831853 / 2.4) * 0.30);
+  vec3 refl = studio(uEnvRot * reflect(Vl, Nrf), 0.22, 1.0) * vec3(0.80, 0.82, 0.85);
+  float tube = sdSeg(q, vec2(-17.0, 0.0), vec2(17.0, 0.0)) - 2.1;
+  float tubeHi = ss(1.6, 0.0, length(q - vec2(0.0, 1.0)) - 0.5);
+  vec3 inner = refl * (0.55 + 0.45 * ss(-1.0, 1.0, cos(q.x * 6.2831853 / 1.8))) * 0.55;
+  inner = mix(inner, vec3(0.62, 0.64, 0.66) + vec3(0.5) * tubeHi, ss(0.5, -0.5, tube));
+  float rings = 0.5 + 0.5 * cos(length(p * vec2(0.5, 1.0)) * 6.2831853 / 2.4);
+  inner *= (0.86 + 0.14 * rings) * (0.80 + 0.20 * ridge);
+  float F = 0.05 + 0.95 * pow(1.0 - NoV, 5.0);
+  vec3 spec = studio(uEnvRot * reflect(-V, Nr), 0.07, 1.0) * F;
+  vec3 col = inner * vec3(0.90, 0.94, 1.0) + spec + vec3(0.05, 0.055, 0.06);
+  float hot = exp(-tube * tube * 0.06);
+  col += uFlash.w * vec3(1.0, 0.97, 0.92) * (2.0 + 7.0 * hot);
+  return col;
+}
+
+// ---------------------------------------------------------------- viewfinder glass
+vec3 shadeFinder(vec3 P, vec3 N, vec3 V) {
+  vec2 p = vUV;
+  float NoV = clamp(dot(N, V), 0.0, 1.0);
+  vec3 Vl = refract(-V, N, 0.8);
+  vec2 q = p + Vl.xy * (7.0 / max(-dot(Vl, N), 0.3));
+  float fr = sdRBox(q, vec2(4.6, 3.2), 0.7);
+  vec3 inner = vec3(0.006, 0.008, 0.012);
+  inner += vec3(0.020, 0.028, 0.045) * ss(0.3, -1.5, fr);
+  inner += vec3(0.30, 0.34, 0.40) * ss(0.22, -0.22, abs(fr) - 0.22);
+  float F = 0.045 + 0.955 * pow(1.0 - NoV, 5.0);
+  vec3 spec = studio(uEnvRot * reflect(-V, N), 0.03, 1.0) * F * vec3(0.72, 0.84, 1.0);
+  return inner + spec;
+}
+
+// ---------------------------------------------------------------- dot-matrix display (signed distance fields)
+const int DIGIT_MASK[10] = int[10](63, 6, 91, 79, 102, 109, 125, 7, 127, 111);
+const int FONT[80] = int[80](${FONT_INTS.join(', ')});
+float glyphBit(int g, ivec2 c) {
+  if (g < 0 || g > 39) return 0.0;
+  int data = c.y < 4 ? FONT[g * 2] : FONT[g * 2 + 1];
+  int r = c.y < 4 ? c.y : c.y - 4;
+  return float((data >> (r * 5 + (4 - c.x))) & 1);
+}
+// seven-segment digit in a 9 x 15 dot cell (origin bottom-left)
+float sdDigitD(vec2 p, int d) {
+  p.x += (p.y - 7.5) * 0.08;
+  int m = DIGIT_MASK[d];
+  float s = 1e3;
+  if ((m & 1) != 0) s = min(s, sdSeg(p, vec2(1.6, 14.0), vec2(7.4, 14.0)));
+  if ((m & 2) != 0) s = min(s, sdSeg(p, vec2(8.0, 13.0), vec2(8.0, 8.6)));
+  if ((m & 4) != 0) s = min(s, sdSeg(p, vec2(8.0, 6.4), vec2(8.0, 2.0)));
+  if ((m & 8) != 0) s = min(s, sdSeg(p, vec2(1.6, 1.0), vec2(7.4, 1.0)));
+  if ((m & 16) != 0) s = min(s, sdSeg(p, vec2(1.0, 6.4), vec2(1.0, 2.0)));
+  if ((m & 32) != 0) s = min(s, sdSeg(p, vec2(1.0, 13.0), vec2(1.0, 8.6)));
+  if ((m & 64) != 0) s = min(s, sdSeg(p, vec2(1.8, 7.5), vec2(7.2, 7.5)));
+  return s - 0.8;
+}
+float sdBolt(vec2 p) {
+  const vec2 v[7] = vec2[7](vec2(0.66, 1.0), vec2(0.14, 0.40), vec2(0.46, 0.40), vec2(0.30, 0.0),
+                             vec2(0.86, 0.62), vec2(0.54, 0.62), vec2(0.82, 1.0));
+  float d = dot(p - v[0], p - v[0]), s = 1.0;
+  int j = 6;
+  for (int i = 0; i < 7; i++) {
+    vec2 e = v[j] - v[i], w = p - v[i];
+    vec2 b = w - e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
+    d = min(d, dot(b, b));
+    bvec3 c = bvec3(p.y >= v[i].y, p.y < v[j].y, e.x * w.y > e.y * w.x);
+    if (all(c) || all(not(c))) s = -s;
+    j = i;
+  }
+  return s * sqrt(d);
+}
+// g: position on the 80 x 40 dot grid (y up). w: edge softness in dots
+float screenContent(vec2 g, float w) {
+  float s = 0.0;
+  int cnt = int(uScreenA.y + 0.5);
+  int mode = int(uScreenB.w + 0.5);
+  float blink = step(0.5, fract(uScreenB.z * 1.5));
+  // remaining exposures
+  if (mode != 1 || blink > 0.5) {
+    float d0 = sdDigitD(g - vec2(4.0, 12.0), cnt / 10);
+    float d1 = sdDigitD(g - vec2(16.0, 12.0), cnt - (cnt / 10) * 10);
+    s = max(s, ss(w, -w, min(d0, d1)));
+  }
+  // film frame icon
+  {
+    vec2 p = g - vec2(36.5, 19.5);
+    float f = min(abs(sdBox(p, vec2(6.0, 7.5))) - 0.6, abs(sdBox(p - vec2(0.0, 1.7), vec2(3.7, 3.5))) - 0.55);
+    float v = ss(w, -w, f);
+    if (mode == 1) v *= blink;
+    s = max(s, v);
+  }
+  // exposure scale: five steps, the selected one solid
+  {
+    int lv = int(uScreenA.z + 0.5);
+    for (int i = 0; i < 5; i++) {
+      float h = 4.0 + float(i) * 3.0;
+      float d = sdBox(g - vec2(49.5 + float(i) * 5.6, 12.0 + h * 0.5), vec2(2.0, h * 0.5));
+      s = max(s, (i == lv) ? ss(w, -w, d) : ss(w, -w, abs(d) - 0.55) * 0.4);
+    }
+  }
+  // flash: bolt + charge bar
+  {
+    int fs = int(uScreenB.x + 0.5);
+    float ch = uScreenB.y;
+    float bolt = sdBolt((g - vec2(3.0, 30.0)) / vec2(7.0, 8.0)) * 7.0;
+    float fast = step(0.5, fract(uScreenB.z * 6.0));
+    s = max(s, (fs == 2) ? ss(w, -w, bolt) : ss(w, -w, abs(bolt) - 0.5) * (fs == 1 ? 0.4 + 0.6 * fast : 0.35));
+    vec2 q = g - vec2(25.0, 34.0);
+    s = max(s, ss(w, -w, abs(sdBox(q, vec2(13.0, 2.2))) - 0.55) * (fs > 0 ? 1.0 : 0.35));
+    if (fs == 1) s = max(s, ss(w, -w, sdBox(q - vec2(-12.2 + 12.2 * ch, 0.0), vec2(12.2 * ch, 1.0))));
+    if (fs == 2) s = max(s, ss(w, -w, sdBox(q, vec2(12.2, 1.0))));
+  }
+  // battery
+  {
+    vec2 p = g - vec2(70.0, 34.5);
+    s = max(s, ss(w, -w, min(abs(sdBox(p, vec2(7.0, 3.5))) - 0.55, sdBox(p - vec2(8.3, 0.0), vec2(0.7, 1.6)))));
+    int bars = int(uScreenA.w + 0.5);
+    for (int i = 0; i < 4; i++) {
+      float d = sdBox(p - vec2(-4.8 + float(i) * 3.2, 0.0), vec2(1.15, 2.0));
+      s = max(s, ss(w, -w, d) * (i < bars ? 1.0 : 0.0));
+    }
+  }
+  // small labels in the 5x7 dot font
+  {
+    vec2 c = floor(g);
+    vec2 e = c - vec2(47.0, 29.0);
+    if (e.y >= 0.0 && e.y < 7.0 && e.x >= 0.0 && e.x < 18.0) {
+      int ci = int(e.x) / 6, cx = int(e.x) - ci * 6;
+      if (cx < 5) s = max(s, glyphBit(uText1[12 + ci], ivec2(cx, 6 - int(e.y))));
+    }
+    vec2 t = c - vec2(3.0, 1.0);
+    if (t.y >= 0.0 && t.y < 7.0 && t.x >= 0.0 && t.x < 72.0) {
+      int ci = int(t.x) / 6, cx = int(t.x) - ci * 6;
+      if (cx < 5) s = max(s, glyphBit(uText1[ci], ivec2(cx, 6 - int(t.y))));
+    }
+  }
+  return s;
+}
+vec3 shadeScreen(vec3 P, vec3 N, vec3 V) {
+  vec2 g = (vUV * 0.5 + 0.5) * vec2(80.0, 40.0);
+  float px = max(fwidth(g.x), fwidth(g.y));
+  float dotMask = ss(0.5 * px, -0.5 * px, length(fract(g) - 0.5) - 0.40);
+  dotMask = mix(0.50, dotMask, clamp(1.5 - px * 1.2, 0.0, 1.0));      // dots melt together when far away
+  float on = uScreenA.x;
+  float lit = screenContent(g, 0.42);
+  float glow = 0.0;
+  if (on > 0.01) {
+    glow = (screenContent(g + vec2(1.6, 0.0), 1.8) + screenContent(g - vec2(1.6, 0.0), 1.8) +
+            screenContent(g + vec2(0.0, 1.6), 1.8) + screenContent(g - vec2(0.0, 1.6), 1.8)) * 0.25;
+  }
+  lit = mix(lit, 1.0, uBoot);
+  glow = mix(glow, 1.0, uBoot);
+  vec3 em = LCD * (lit * dotMask * 2.4 + glow * 0.30) * on;
+  vec3 albedo = vec3(0.010, 0.016, 0.014) + vec3(0.012, 0.016, 0.014) * (1.0 - dotMask) + vec3(0.02) * lit * dotMask * (1.0 - on);
+  float sh = shadowKey(P, N, max(dot(N, uKeyDir), 0.0), 0.6);
+  return shadePBR(P, N, V, albedo, 0.07, 0.0, vec3(0.05), 1.0, sh, em);
+}
+
+// ---------------------------------------------------------------- instant film: procedural pictures
+vec3 photoScene(vec2 uv, float seed) {
+  float k = floor(h11(seed * 7.31) * 3.0);
+  float a = h11(seed * 3.17 + 0.3), b = h11(seed * 5.71 + 1.9), c = h11(seed * 9.43 + 4.1), d = h11(seed * 13.7 + 2.2);
+  vec3 col;
+  if (k < 0.5) {
+    // sunset over the sea
+    float hz = 0.36 + 0.10 * a;
+    vec2 sp = vec2(0.24 + 0.52 * b, hz + 0.08 + 0.15 * c);
+    float t = clamp((uv.y - hz) / (1.0 - hz), 0.0, 1.0);
+    vec3 zen = mix(vec3(0.06, 0.06, 0.25), vec3(0.20, 0.08, 0.32), d);
+    vec3 mid = mix(vec3(0.90, 0.32, 0.20), vec3(0.95, 0.42, 0.40), a);
+    vec3 sky = mix(vec3(1.0, 0.70, 0.30), mid, ss(0.0, 0.34, t));
+    sky = mix(sky, zen, ss(0.24, 1.0, t));
+    float ds = length(uv - sp);
+    sky += vec3(1.0, 0.50, 0.18) * 0.55 * exp(-ds * 4.5);
+    sky = mix(sky, vec3(1.0, 0.94, 0.72), ss(0.082, 0.072, ds));
+    float cl = fbm(vec2(uv.x * 2.6 + seed * 3.0, uv.y * 15.0 + seed));
+    float cm = ss(0.50, 0.76, cl) * ss(0.02, 0.25, t) * (1.0 - ss(0.55, 1.0, t));
+    sky = mix(sky, mix(vec3(0.30, 0.12, 0.28), vec3(1.0, 0.55, 0.35), exp(-ds * 3.0)), cm * 0.75);
+    float w = clamp((hz - uv.y) / hz, 0.0, 1.0);
+    vec3 sea = mix(vec3(0.85, 0.42, 0.24), vec3(0.05, 0.08, 0.24), pow(w, 0.7));
+    float rip = vnoise(vec2(uv.x * 26.0 + seed, uv.y * 150.0));
+    float lane = exp(-abs(uv.x - sp.x) * (5.0 + 9.0 * w));
+    sea += vec3(1.0, 0.72, 0.36) * lane * ss(0.42, 0.80, rip) * (1.0 - 0.5 * w);
+    sea += vec3(0.9, 0.5, 0.3) * ss(0.62, 0.9, rip) * 0.10 * (1.0 - w);
+    col = mix(sea, sky, ss(hz - 0.003, hz + 0.003, uv.y));
+    col = mix(col, vec3(1.0, 0.62, 0.36), exp(-abs(uv.y - hz) * 55.0) * 0.45);
+    float hx = c > 0.5 ? uv.x : 1.0 - uv.x;
+    float hill = hz - 0.004 + 0.085 * (1.0 - ss(0.02, 0.42, hx));
+    col = mix(col, vec3(0.09, 0.05, 0.13), ss(hill + 0.004, hill - 0.004, uv.y) * step(hz - 0.002, uv.y));
+  } else if (k < 1.5) {
+    // geometric mountains
+    float hz = 0.26 + 0.08 * a;
+    vec3 sky = mix(mix(vec3(0.99, 0.76, 0.52), vec3(0.70, 0.85, 0.96), c), mix(vec3(0.15, 0.33, 0.66), vec3(0.07, 0.12, 0.36), d), ss(hz, 1.0, uv.y));
+    vec2 sp = vec2(0.26 + 0.48 * b, 0.60 + 0.16 * c);
+    float ds = length(uv - sp);
+    vec3 sunC = mix(vec3(1.0, 0.86, 0.55), vec3(1.0, 0.52, 0.34), a);
+    sky += sunC * 0.22 * exp(-ds * 5.0);
+    sky = mix(sky, sunC, ss(0.165, 0.158, ds));
+    col = sky;
+    for (int i = 0; i < 4; i++) {
+      float fi = float(i);
+      float base = hz + 0.12 - fi * 0.085 + 0.02 * a;
+      float amp = 0.27 - fi * 0.05;
+      float x = uv.x * (1.3 + fi * 0.9 + b) + h11(seed * 1.7 + fi * 7.7) + fi * 0.37;
+      float tri = abs(fract(x) - 0.5) * 2.0;
+      float peak = 0.55 + 0.45 * h11(floor(x) * 3.1 + fi * 5.3 + seed);
+      float ridge = base + amp * (1.0 - tri) * peak;
+      vec3 lc = mix(vec3(0.52, 0.60, 0.78), vec3(0.06, 0.10, 0.21), fi / 3.0);
+      lc = mix(lc, sunC, 0.22 * (1.0 - fi / 3.0));
+      col = mix(col, lc, ss(ridge + 0.004, ridge - 0.004, uv.y));
+    }
+    float gnd = hz - 0.10;
+    col = mix(col, mix(vec3(0.10, 0.20, 0.30), vec3(0.03, 0.06, 0.13), ss(gnd, 0.0, uv.y)), ss(gnd + 0.004, gnd - 0.004, uv.y));
+  } else {
+    // seaside, daytime
+    float hz = 0.50 + 0.08 * a;
+    vec3 sky = mix(vec3(0.62, 0.84, 0.96), vec3(0.16, 0.46, 0.80), ss(hz, 1.0, uv.y));
+    vec2 sp = vec2(0.18 + 0.64 * b, 0.74 + 0.10 * c);
+    sky = mix(sky, vec3(1.0, 0.97, 0.82), ss(0.076, 0.069, length(uv - sp)));
+    vec2 cp = vec2(fract(uv.x * 1.5 + d * 3.0) - 0.5, uv.y - 0.80 - 0.05 * sin(d * 20.0));
+    float cloud = min(length(cp) - 0.075, min(length(cp - vec2(-0.13, -0.02)) - 0.052, length(cp - vec2(0.13, -0.025)) - 0.046));
+    sky = mix(sky, vec3(1.0), ss(0.006, -0.006, cloud) * 0.92);
+    float w = clamp((hz - uv.y) / hz, 0.0, 1.0);
+    vec3 sea = mix(vec3(0.18, 0.70, 0.72), vec3(0.04, 0.22, 0.48), pow(w, 0.8));
+    float wave = sin(uv.y * 95.0 + sin(uv.x * 9.0 + seed) * 1.5);
+    sea += vec3(0.8, 0.95, 1.0) * ss(0.86, 0.98, wave) * 0.22 * (1.0 - w);
+    float shore = 0.25 + 0.04 * sin(uv.x * 3.0 + seed * 2.0) + 0.09 * uv.x * (d > 0.5 ? 1.0 : -1.0);
+    vec3 sand = mix(vec3(0.93, 0.82, 0.60), vec3(0.78, 0.64, 0.43), ss(0.0, shore, uv.y));
+    col = mix(sea, sky, ss(hz - 0.003, hz + 0.003, uv.y));
+    col = mix(col, sand, ss(shore + 0.004, shore - 0.004, uv.y));
+    col = mix(col, vec3(1.0), ss(0.020, 0.0, abs(uv.y - shore - 0.014)) * 0.85);
+    vec2 bp = uv - vec2(0.22 + 0.56 * c, hz + 0.004);
+    float hull = sdBox(bp - vec2(0.0, -0.010), vec2(0.050, 0.009)) - 0.004;
+    float sail = max(max(-bp.y - 0.004, bp.y - 0.115), max(-bp.x - 0.002, bp.x - 0.058 * (1.0 - bp.y / 0.115)));
+    float jib = max(max(-bp.y - 0.004, bp.y - 0.085), max(bp.x + 0.006, -bp.x - 0.036 * (1.0 - bp.y / 0.085)));
+    col = mix(col, vec3(0.98), ss(0.003, -0.003, min(sail, jib)));
+    col = mix(col, vec3(0.10, 0.09, 0.12), ss(0.003, -0.003, hull));
+  }
+  return col;
+}
+vec3 photoPrint(vec2 uv, float seed, float expo) {
+  vec3 c = pow(photoScene(uv, seed), vec3(2.2)) * pow(2.0, expo * 0.55);
+  vec2 q = uv - 0.5;
+  c *= 1.0 - 0.45 * dot(q, q);                             // vignette
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(vec3(l), c, 0.96) * 0.95 + vec3(0.013, 0.016, 0.021);   // faded blacks, cool cast
+  return c * vec3(1.03, 1.0, 0.95);
+}
+// dev: 0 = fresh out of the camera (dark grey-blue), 1 = fully developed
+vec3 develop(vec2 uv, float seed, float dev, float expo) {
+  vec3 img = photoPrint(uv, seed, expo);
+  if (dev >= 0.999) return img;
+  float n1 = vnoise(uv * 4.0 + seed * 3.0) - 0.5, n2 = vnoise(uv * 2.3 + seed * 5.0) - 0.5;
+  float s1 = ss(0.03, 0.36, dev + n1 * 0.10);              // contours surface first
+  float s2 = ss(0.26, 0.80, dev + n2 * 0.18);              // then colour bleeds in
+  float s3 = ss(0.76, 1.0, dev);                           // finally it settles
+  vec3 base = vec3(0.034, 0.045, 0.068) * (0.88 + 0.24 * vnoise(uv * 7.0 + seed * 11.0));
+  vec2 d = vec2(5.0 / 256.0, 4.75 / 256.0);
+  vec3 px = photoScene(uv + vec2(d.x, 0.0), seed), mx = photoScene(uv - vec2(d.x, 0.0), seed);
+  vec3 py = photoScene(uv + vec2(0.0, d.y), seed), my = photoScene(uv - vec2(0.0, d.y), seed);
+  vec3 lw = vec3(0.2126, 0.7152, 0.0722);
+  float edge = clamp(length(vec2(dot(px - mx, lw), dot(py - my, lw))) * 9.0, 0.0, 1.0);
+  vec3 blur = (img + px + mx + py + my) * 0.2;
+  vec3 pale = mix(vec3(dot(blur, lw)), blur, 0.45) * 0.8 + vec3(0.012, 0.015, 0.02);
+  vec3 col = mix(base, base + vec3(0.16, 0.20, 0.26) * edge, s1);
+  col = mix(col, mix(pale, img, s3), s2);
+  return col + vec3(0.05, 0.06, 0.075) * edge * s1 * (1.0 - s3);
+}
+vec3 shadePhoto(vec3 P, vec3 N, vec3 V) {
+  vec3 p = vLocal;
+  bool top = vNorL.y > 0.5;
+  vec2 im = vec2((p.x + 37.0) / 74.0, (32.0 - p.z) / 78.0);        // picture window, wide border at +z
+  vec2 de = min(im, 1.0 - im) * vec2(74.0, 78.0);
+  float dImg = min(de.x, de.y);
+  vec3 albedo, em = vec3(0.0); float rough;
+  if (top && dImg > 0.0) {
+    albedo = develop(im, uPhoto.x, uPhoto.y, uPhoto.z);
+    rough = 0.20; em = albedo * 0.10;
+    gSpec = mix(0.12, 1.0, ss(0.10, 0.70, uPhoto.y));          // a fresh print is matt: the dark grey-blue stays readable
+    albedo *= 1.0 - 0.35 * ss(0.6, 0.0, dImg);
+  } else {
+    albedo = top ? vec3(0.85, 0.85, 0.82) : vec3(0.025);
+    rough = top ? 0.30 : 0.55;
+    if (top) albedo *= 1.0 - 0.28 * ss(-1.1, 0.0, dImg);
+  }
+  float sh = shadowKey(P, N, max(dot(N, uKeyDir), 0.0), 0.6);
+  return shadePBR(P, N, V, albedo, rough, 0.0, vec3(0.05), 1.0, sh, em);
+}
+
+// ---------------------------------------------------------------- ground: drafting paper with grid, shadow and contact AO
+float gridLines(vec2 g, float spacing, float halfW, vec2 fw) {
+  vec2 a = abs(fract(g / spacing - 0.5) - 0.5) * spacing;
+  vec2 l = clamp(0.5 + (halfW - a) / fw, 0.0, 1.0) * min(vec2(1.0), 2.0 * halfW / fw);
+  return max(l.x, l.y);
+}
+float groundAO(vec3 P) {
+  float ao = mix(0.30, 1.0, ss(-4.0, 16.0, sdRBox(P.xz, vec2(69.0, 53.0), 2.5)));
+  ao *= mix(0.62, 1.0, ss(-10.0, 60.0, sdRBox(P.xz, vec2(78.0, 62.0), 11.0)));
+  for (int i = 0; i < 16; i++) {
+    if (i >= uPhotoCount) break;
+    vec4 a = uPhotoA[i], b = uPhotoB[i];
+    if (a.w < 0.5) continue;
+    vec2 q = P.xz - a.xy; float c = cos(a.z), s = sin(a.z);
+    q = vec2(c * q.x - s * q.y, s * q.x + c * q.y);
+    ao *= mix(0.60, 1.0, ss(-1.0, 3.0 + b.z * 0.9, sdRBox(q, b.xy, 1.5)));
+  }
+  return ao;
+}
+vec3 shadeGround(vec3 P) {
+  vec2 g = P.xz;
+  vec2 fw = max(fwidth(g), vec2(1e-4));
+  float fade = 1.0 - ss(600.0, 2200.0, length(g - vec2(0.0, 60.0)));
+  float minor = gridLines(g, 10.0, 0.20, fw);
+  float major = gridLines(g, 50.0, 0.38, fw);
+  vec3 col = mix(PAPER, PAPER * vec3(0.74, 0.76, 0.80), max(minor * 0.50, major * 0.85) * fade);
+  float sh = shadowKey(P, vec3(0.0, 1.0, 0.0), 1.0, 1.0);
+  col *= mix(vec3(0.36, 0.38, 0.42), vec3(1.0), sh) * groundAO(P);
+  if (uFlash.w > 0.002) {
+    vec3 Lf = uFlash.xyz - P; float d2 = dot(Lf, Lf); Lf *= inversesqrt(d2);
+    col += PAPER * uFlash.w * 1400.0 / (d2 + 3000.0) * ss(56.0, 64.0, P.z) * max(Lf.y, 0.0) * 0.9;
+  }
+  return col;
+}
+
+void main() {
+  vec3 P = vWorld;
+  vec3 V = normalize(uCamPos - P);
+  vec3 N = normalize(vNorW);
+  int m = vMat;
+  vec3 col;
+  gAniso = 0.0;
+  gSpec = 1.0;
+  float fwL = length(fwidth(vLocal));                             // footprint of a pixel in millimetres
+  float fwW = length(fwidth(vWorld));
+#if VARIANT == 1
+  col = shadeGround(P);
+#elif VARIANT == 2
+  col = shadeScreen(P, N, V);
+#elif VARIANT == 3
+  col = shadePhoto(P, N, V);
+#elif VARIANT == 4
+  if (m == M_FLASHWIN) col = shadeFlashWindow(P, N, V);
+  else if (m == M_GLASS || m == M_MGLASS) col = shadeLensGlass(P, N, V, vUV, m == M_GLASS ? 15.2 : 3.0);
+  else col = shadeFinder(P, N, V);
+#elif VARIANT == 5
+  {
+    vec4 t = texture(uLabelTex, vUV);
+    if (t.a < 0.004) discard;
+    vec3 ink = pow(t.rgb / t.a, vec3(2.2));
+    float ao = m == M_DECAL ? aoBody(vLocal, normalize(vNorL)) : 1.0;
+    float sh = shadowKey(P, N, max(dot(N, uKeyDir), 0.0), 0.6);
+    col = shadePBR(P, N, V, ink, 0.42, 0.0, vec3(0.04), ao, sh, vec3(0.0)) * uExposure;
+    outColor = vec4(encodeHDR(col), t.a);
+    return;
+  }
+#else
+  if (m == M_VOID) {
+    col = vec3(0.004);
+  } else {
+    vec3 albedo = vec3(0.02), f0 = vec3(0.04), em = vec3(0.0), Ns = N, p = vLocal, nl = normalize(vNorL);
+    float rough = 0.4, metal = 0.0, ao = 1.0;
+    if (m == M_BODY || m == M_DOOR) {
+      p = vWorld; nl = N;                                                 // shell coordinates (the door is a separate mesh)
+      albedo = CREAM; rough = 0.50;
+      float ga = clamp(0.30 / max(fwW, 1e-4), 0.0, 1.0);                      // fine moulded grain, fades when far
+      vec3 gp = p * 3.2;
+      float g0 = vnoise3(gp);
+      vec3 gr = vec3(vnoise3(gp + vec3(0.7, 0.0, 0.0)) - g0, vnoise3(gp + vec3(0.0, 0.7, 0.0)) - g0, vnoise3(gp + vec3(0.0, 0.0, 0.7)) - g0);
+      Ns = normalize(N + gr * 0.10 * ga);
+      rough += (g0 - 0.5) * 0.10 * ga;
+      if (m == M_BODY) {
+        if (uDoorOpen > 0.003 && nl.x > 0.5 && abs(p.z - DOOR_C.x) < DOOR_HS.x && abs(p.y - DOOR_C.y) < DOOR_HS.y) discard;
+        if (nl.x > 0.5) {                                                 // fine gap around the door
+          float dd = sdBox(p.zy - DOOR_C, DOOR_HS);
+          albedo *= 1.0 - 0.78 * ss(0.95, 0.0, dd) * step(0.0, dd) * (1.0 - uDoorOpen);
+        }
+      }
+      ao = aoBody(p, nl);
+    } else if (m == M_BLACK) {
+      albedo = vec3(0.020); rough = 0.36;
+    } else if (m == M_KEY) {
+      albedo = vec3(0.045); rough = 0.42;
+    } else if (m == M_ORANGE) {
+      albedo = ORANGE; rough = 0.40;
+    } else if (m == M_RUBBER) {
+      albedo = vec3(0.028); rough = 0.85; f0 = vec3(0.03);
+    } else if (m == M_GRIP) {
+      albedo = vec3(0.030); rough = 0.80; f0 = vec3(0.03);
+      float rd = sin(p.y * 6.2831853 / 2.6);
+      Ns = normalize(N + vec3(0.0, 1.0, 0.0) * rd * 0.45);
+      ao *= 0.75 + 0.25 * rd;
+    } else if (m == M_RING) {
+      albedo = vec3(0.020); rough = 0.40;
+      if (abs(nl.y) < 0.5) {
+        float kn = sin(atan(p.z, p.x) * 56.0);
+        Ns = normalize(N + normalize(cross(vec3(0.0, 1.0, 0.0), N)) * kn * 0.5);
+        ao *= 0.6 + 0.4 * ss(-0.7, 0.7, kn);
+      }
+    } else if (m == M_METAL) {
+      float rl = length(p.xz);
+      vec3 radial = rl > 1e-3 ? vec3(p.x, 0.0, p.z) / rl : vec3(1.0, 0.0, 0.0);
+      vec3 Td = vec3(-radial.z, 0.0, radial.x);                                 // circumferential brushing
+      vec3 Bd = normalize(cross(N, Td));
+      albedo = vec3(0.93, 0.93, 0.94); metal = 1.0; rough = 0.27;
+      if (abs(nl.y) < 0.5) {                                                   // knurled flank
+        float kn = sin(atan(p.z, p.x) * 72.0);
+        Ns = normalize(N + Td * kn * 0.5);
+        ao *= 0.55 + 0.45 * ss(-0.7, 0.7, kn);
+        rough = 0.32; gB = Bd; gAniso = 0.20;
+      } else {                                                                 // spun top face
+        float ga = clamp(0.10 / max(fwL, 1e-4), 0.0, 1.0);
+        float g = h11(floor(rl * 11.0) + 3.7);
+        rough += (g - 0.5) * 0.22 * ga;
+        albedo *= 1.0 + (g - 0.5) * 0.08 * ga;
+        gB = Bd; gAniso = 0.55;
+        float groove = ss(0.25, -0.25, max(abs(p.x) - 0.5, 3.5 - p.z)) * step(0.5, nl.y);   // engraved index line
+        albedo = mix(albedo, vec3(0.03), groove);
+        metal = 1.0 - 0.6 * groove; rough = mix(rough, 0.6, groove);
+      }
+    } else if (m == M_LED) {
+      albedo = vec3(0.02); rough = 0.25;
+      em = mix(vec3(0.10, 0.012, 0.006), vec3(0.07, 0.95, 0.30) * 1.5, uLed);   // bright enough to read as lit, not enough to bloom into a blob
+    } else if (m == M_CAVITY) {
+      albedo = vec3(0.022); rough = 0.55;
+      ao = mix(0.30, 0.75, ss(52.0, 78.0, p.x));
+    } else if (m == M_CASS) {
+      albedo = vec3(0.026); rough = 0.45;
+    }
+    float sh = shadowKey(P, N, max(dot(N, uKeyDir), 0.0), 0.6);
+    col = shadePBR(P, Ns, V, albedo, rough, metal, f0, ao, sh, em);
+  }
+#endif
+  outColor = vec4(encodeHDR(col * uExposure), 1.0);
+}`;
+const VS_DEPTH = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNor;
+uniform mat4 uModel;
+uniform mat4 uViewProj;
+out vec3 vWorld;
+void main() { vec4 wp = uModel * vec4(aPos, 1.0); vWorld = wp.xyz; gl_Position = uViewProj * wp; }`;
+
+const FS_DEPTH = `#version 300 es
+precision highp float;
+in vec3 vWorld;
+uniform float uDoorOpen;
+void main() {
+  if (uDoorOpen > 0.003 && vWorld.x > 77.5 && abs(vWorld.z - (${glf(DOOR.z0 + DOOR.len / 2)})) < ${glf(DOOR.len / 2)} && abs(vWorld.y - ${glf(DOOR.y0 + DOOR.h / 2)}) < ${glf(DOOR.h / 2)}) discard;
+}`;
+
+const VS_POST = `#version 300 es
+out vec2 vUV;
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  vUV = p;
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+const FS_BG = `#version 300 es
+precision highp float;
+uniform float uExposure;
+out vec4 outColor;
+void main() { vec3 c = vec3(0.780, 0.765, 0.730) * uExposure; outColor = vec4(sqrt(c / (1.0 + c)), 1.0); }`;
+
+// bright pass: decode HDR, keep what is above 1.0, store sqrt-encoded for the 8-bit chain
+const FS_BRIGHT = `#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform sampler2D uTex;
+uniform vec2 uTexel;
+out vec4 outColor;
+vec3 dec(vec3 e) { vec3 c = e * e; return c / max(1.0 - c, 0.004); }
+void main() {
+  vec3 e = (texture(uTex, vUV + uTexel * vec2(-1.0, -1.0)).rgb + texture(uTex, vUV + uTexel * vec2(1.0, -1.0)).rgb +
+            texture(uTex, vUV + uTexel * vec2(-1.0, 1.0)).rgb + texture(uTex, vUV + uTexel * vec2(1.0, 1.0)).rgb) * 0.25;
+  vec3 c = dec(e);
+  float l = max(c.r, max(c.g, c.b));
+  vec3 b = min(c * max(l - 1.1, 0.0) / max(l, 1e-4), vec3(24.0));
+  outColor = vec4(sqrt(b / 24.0), 1.0);
+}`;
+
+const FS_DOWN = `\#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform sampler2D uTex;
+uniform vec2 uTexel;
+out vec4 outColor;
+void main() {
+  outColor = vec4((texture(uTex, vUV + uTexel * vec2(-1.0, -1.0)).rgb + texture(uTex, vUV + uTexel * vec2(1.0, -1.0)).rgb +
+                    texture(uTex, vUV + uTexel * vec2(-1.0, 1.0)).rgb + texture(uTex, vUV + uTexel * vec2(1.0, 1.0)).rgb) * 0.25, 1.0);
+}`;
+
+const FS_BLUR = `#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform sampler2D uTex;
+uniform vec2 uDir;
+out vec4 outColor;
+void main() {
+  vec3 c = texture(uTex, vUV).rgb * 0.2270270270;
+  c += (texture(uTex, vUV + uDir * 1.3846153846).rgb + texture(uTex, vUV - uDir * 1.3846153846).rgb) * 0.3162162162;
+  c += (texture(uTex, vUV + uDir * 3.2307692308).rgb + texture(uTex, vUV - uDir * 3.2307692308).rgb) * 0.0702702703;
+  outColor = vec4(c, 1.0);
+}`;
+
+const FS_COMPOSITE = `#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform sampler2D uScene;
+uniform sampler2D uB1;
+uniform sampler2D uB2;
+uniform sampler2D uB3;
+uniform float uExposure;
+out vec4 outColor;
+// linear up to a knee, then a soft exponential shoulder: keeps the product-shot mid-tones readable
+vec3 tone(vec3 x) {
+  const float a = 0.55;
+  vec3 y = a + (1.0 - a) * (1.0 - exp(-(x - a) / (1.0 - a)));
+  return mix(x, y, step(a, x));
+}
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+void main() {
+  vec3 e = texture(uScene, vUV).rgb;
+  vec3 c = e * e; c = c / max(1.0 - c, 0.004);
+  vec3 b1 = texture(uB1, vUV).rgb, b2 = texture(uB2, vUV).rgb, b3 = texture(uB3, vUV).rgb;
+  c += (b1 * b1 * 0.9 + b2 * b2 * 1.3 + b3 * b3 * 1.6) * 24.0 * 0.035;
+  c = tone(c * uExposure);
+  c = pow(c, vec3(1.0 / 2.2));
+  vec2 q = vUV - 0.5;
+  c *= 1.0 - 0.16 * dot(q, q);
+  float n = ign(gl_FragCoord.xy) + ign(gl_FragCoord.xy + vec2(17.0, 31.0)) - 1.0;     // triangular dither against banding
+  outColor = vec4(c + n / 255.0, 1.0);
+}`;
+
+const VS_FLARE = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+uniform mat4 uViewProj;
+uniform vec3 uCenter;
+uniform vec3 uCamRight;
+uniform vec3 uCamUp;
+uniform float uSize;
+out vec2 vUV;
+void main() {
+  vUV = aPos.xy;
+  gl_Position = uViewProj * vec4(uCenter + (uCamRight * aPos.x + uCamUp * aPos.y) * uSize, 1.0);
+}`;
+
+const FS_FLARE = `#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform float uIntensity;
+out vec4 outColor;
+void main() {
+  float r2 = dot(vUV, vUV);
+  float g = exp(-r2 * 7.0) * 0.9 + exp(-r2 * 1.8) * 0.05;
+  float streak = exp(-abs(vUV.y) * 26.0) * exp(-vUV.x * vUV.x * 3.0) * 0.55;
+  float edge = 1.0 - smoothstep(0.6, 1.0, sqrt(r2));
+  vec3 c = vec3(1.0, 0.96, 0.90) * (g + streak) * uIntensity * edge;
+  outColor = vec4(sqrt(c / (1.0 + c)), 1.0);
+}`;
+// ============================================================================
+//  audio — every sound is synthesised with the Web Audio API
+// ============================================================================
+const Sfx = (() => {
+  let ctx = null, master = null, noiseBuf = null, chargeNodes = null;
+  function ensure() {
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { ctx = new AC(); } catch (e) { return null; }
+      master = ctx.createGain(); master.gain.value = 0.6;
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -14; comp.ratio.value = 4;
+      master.connect(comp); comp.connect(ctx.destination);
+      const len = Math.floor(ctx.sampleRate * 1.2);
+      noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    return ctx;
+  }
+  function env(g, t, peak, attack, dur, sustain) {
+    peak = Math.max(peak, 0.0002);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + attack);
+    if (sustain) g.gain.setValueAtTime(peak, t + Math.max(attack, dur - 0.06));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  }
+  function noise(dur, o = {}) {
+    const c = ensure(); if (!c) return;
+    const { type = 'bandpass', f = 2000, f2 = 0, q = 1, gain = 0.4, attack = 0.001, when = 0, sustain = false } = o;
+    const t = c.currentTime + when;
+    const src = c.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+    const flt = c.createBiquadFilter(); flt.type = type; flt.Q.value = q;
+    flt.frequency.setValueAtTime(f, t);
+    if (f2) flt.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    const g = c.createGain(); env(g, t, gain, attack, dur, sustain);
+    src.connect(flt); flt.connect(g); g.connect(master);
+    src.start(t, Math.random()); src.stop(t + dur + 0.05);
+  }
+  function tone(dur, o = {}) {
+    const c = ensure(); if (!c) return;
+    const { type = 'sine', f = 440, f2 = 0, gain = 0.2, attack = 0.002, when = 0 } = o;
+    const t = c.currentTime + when;
+    const osc = c.createOscillator(); osc.type = type;
+    osc.frequency.setValueAtTime(f, t);
+    if (f2) osc.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    const g = c.createGain(); env(g, t, gain, attack, dur, false);
+    osc.connect(g); g.connect(master);
+    osc.start(t); osc.stop(t + dur + 0.05);
+  }
+  // rising whine of the flash capacitor
+  function charge(dur) {
+    const c = ensure(); if (!c) return;
+    stopCharge();
+    const t = c.currentTime;
+    const o1 = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(), g2 = c.createGain();
+    o1.type = 'sine'; o2.type = 'triangle';
+    o1.frequency.setValueAtTime(2200, t); o1.frequency.exponentialRampToValueAtTime(9200, t + dur);
+    o2.frequency.setValueAtTime(3300, t); o2.frequency.exponentialRampToValueAtTime(13800, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.030, t + 0.08);
+    g.gain.setValueAtTime(0.030, t + Math.max(0.09, dur - 0.06)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    g2.gain.value = 0.35;
+    o1.connect(g); o2.connect(g2); g2.connect(g); g.connect(master);
+    o1.start(t); o2.start(t); o1.stop(t + dur + 0.05); o2.stop(t + dur + 0.05);
+    chargeNodes = { o1, o2, g };
+  }
+  function stopCharge() {
+    if (!chargeNodes || !ctx) return;
+    const t = ctx.currentTime, n = chargeNodes; chargeNodes = null;
+    try {
+      n.g.gain.cancelScheduledValues(t); n.g.gain.setValueAtTime(Math.max(n.g.gain.value, 0.0001), t);
+      n.g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05); n.o1.stop(t + 0.08); n.o2.stop(t + 0.08);
+    } catch (e) { /* already stopped */ }
+  }
+  // film motor: buzzy gear whine with a little wobble
+  function motor(dur, delay = 0) {
+    const c = ensure(); if (!c) return;
+    const t = c.currentTime + delay, t1 = t + dur;
+    const o1 = c.createOscillator(), o2 = c.createOscillator(), lfo = c.createOscillator();
+    const lg = c.createGain(), lp = c.createBiquadFilter(), trem = c.createGain(), g = c.createGain();
+    o1.type = 'sawtooth'; o2.type = 'square'; lfo.type = 'sine';
+    o1.frequency.setValueAtTime(70, t); o1.frequency.linearRampToValueAtTime(104, t + 0.12);
+    o1.frequency.setValueAtTime(104, t1 - 0.15); o1.frequency.linearRampToValueAtTime(60, t1);
+    o2.frequency.setValueAtTime(211, t); o2.frequency.linearRampToValueAtTime(313, t + 0.12);
+    o2.frequency.setValueAtTime(313, t1 - 0.15); o2.frequency.linearRampToValueAtTime(180, t1);
+    lp.type = 'lowpass'; lp.frequency.value = 950; lp.Q.value = 2;
+    lfo.frequency.value = 27; lg.gain.value = 0.28; trem.gain.value = 0.72;
+    lfo.connect(lg); lg.connect(trem.gain);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16, t + 0.06);
+    g.gain.setValueAtTime(0.16, t1 - 0.1); g.gain.exponentialRampToValueAtTime(0.0001, t1);
+    o1.connect(lp); o2.connect(lp); lp.connect(trem); trem.connect(g); g.connect(master);
+    for (const o of [o1, o2, lfo]) { o.start(t); o.stop(t1 + 0.05); }
+    noise(dur, { f: 1500, f2: 1900, q: 0.7, gain: 0.035, attack: 0.08, when: delay, sustain: true });
+  }
+  return {
+    ensure,
+    click() {                                   // plastic key click
+      noise(0.022, { f: 3400, q: 2.2, gain: 0.5 });
+      noise(0.040, { f: 1100, q: 1.5, gain: 0.25, when: 0.003 });
+      tone(0.020, { type: 'square', f: 1700, f2: 900, gain: 0.05 });
+    },
+    shutter() {                                 // mirror slap + shutter curtain
+      noise(0.030, { f: 2600, q: 1.6, gain: 0.5 });
+      noise(0.050, { f: 1900, q: 1.2, gain: 0.55, when: 0.05 });
+      tone(0.110, { f: 170, f2: 70, gain: 0.5, when: 0.05 });
+      noise(0.030, { type: 'highpass', f: 4500, gain: 0.25, when: 0.10 });
+    },
+    flash() {                                   // discharge pop + capacitor ring
+      noise(0.22, { type: 'lowpass', f: 7000, f2: 600, gain: 0.5, when: 0.03 });
+      tone(0.50, { f: 5600, gain: 0.02, when: 0.03 });
+    },
+    charge, stopCharge,
+    ready() { tone(0.07, { f: 1760, gain: 0.07 }); tone(0.10, { f: 2637, gain: 0.07, when: 0.08 }); },
+    motor,
+    doorOpen() {
+      noise(0.06, { f: 750, q: 1.2, gain: 0.5 });
+      tone(0.16, { type: 'triangle', f: 210, f2: 420, gain: 0.10, when: 0.01 });
+      noise(0.03, { f: 3000, q: 2, gain: 0.3, when: 0.05 });
+    },
+    doorClose() { noise(0.05, { f: 1300, q: 1, gain: 0.6 }); tone(0.08, { f: 190, f2: 85, gain: 0.45 }); },
+    filmLoad() { noise(0.50, { f: 2600, f2: 1500, q: 0.8, gain: 0.10, attack: 0.05, sustain: true }); },
+    tick() { noise(0.012, { f: 4800, q: 4, gain: 0.3 }); tone(0.010, { type: 'square', f: 2400, gain: 0.03 }); },
+    powerOn() { tone(0.07, { f: 880, gain: 0.08 }); tone(0.10, { f: 1320, gain: 0.08, when: 0.08 }); },
+    powerOff() { tone(0.14, { f: 660, f2: 392, gain: 0.08 }); },
+    tap() { noise(0.05, { type: 'lowpass', f: 900, gain: 0.12 }); },
+    empty() { tone(0.08, { type: 'square', f: 220, gain: 0.05 }); tone(0.12, { type: 'square', f: 165, gain: 0.05, when: 0.10 }); },
+  };
+})();
+// ============================================================================
+//  WebGL2 set-up
+// ============================================================================
+const canvas = document.getElementById('gl');
+const errBox = document.getElementById('err');
+const statusEl = document.querySelector('#status span');
+const QS = new URLSearchParams(location.search);
+const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+if (!gl) {
+  errBox.style.display = 'flex';
+  errBox.textContent = '当前浏览器不支持 WebGL2，无法渲染 3D 相机。请用最新版 Chrome 打开本文件。';
+  return;
+}
+let lost = false, lostAt = 0, ready = false, dead = false;
+
+// Quality knobs. They start generous and are stepped down for the rest of the session every time
+// the browser drops the WebGL context, so a machine that cannot cope does not get stuck in a
+// lose / restore loop. The level survives a reload through sessionStorage.
+let safe = 0;
+try { safe = clamp(parseInt(sessionStorage.getItem('helio8-safe') || '0', 10) || 0, 0, 2); } catch (e) { /* storage unavailable */ }
+const QS_SAMPLES = QS.has('msaa') ? clamp(parseInt(QS.get('msaa'), 10) || 1, 1, 8) : 0;
+const QS_SHADOW = QS.has('shadow') ? clamp(parseInt(QS.get('shadow'), 10) || 2048, 256, 4096) : 0;
+let maxSamples = QS_SAMPLES || (safe >= 2 ? 1 : safe === 1 ? 2 : 4);
+let dprCap = safe >= 2 ? 1 : safe === 1 ? 1.5 : 2;
+let shadowSize = QS_SHADOW || (safe >= 2 ? 1024 : 2048);
+
+// Shaders are compiled without blocking the page when KHR_parallel_shader_compile is available,
+// so the page stays responsive while the (rather large) fragment shaders are being translated.
+let par = null;
+const programs = [];
+function makeProgram(vs, fs) {
+  const p = gl.createProgram(), a = gl.createShader(gl.VERTEX_SHADER), b = gl.createShader(gl.FRAGMENT_SHADER);
+  gl.shaderSource(a, vs); gl.compileShader(a);
+  gl.shaderSource(b, fs); gl.compileShader(b);
+  gl.attachShader(p, a); gl.attachShader(p, b); gl.linkProgram(p);
+  const prog = { p, fs: b, fsrc: fs, u: null, ready: false };
+  programs.push(prog);
+  return prog;
+}
+// true once every program is linked and its uniforms are known
+function programsReady() {
+  let all = true;
+  for (const prog of programs) {
+    if (prog.ready) continue;
+    if (par && !gl.getProgramParameter(prog.p, par.COMPLETION_STATUS_KHR)) { all = false; continue; }
+    const ok = gl.getShaderParameter(prog.fs, gl.COMPILE_STATUS);
+    if (!ok || !gl.getProgramParameter(prog.p, gl.LINK_STATUS)) {
+      const log = (ok ? gl.getProgramInfoLog(prog.p) : gl.getShaderInfoLog(prog.fs)) || 'unknown error';
+      if (!ok) console.error('GLSL compile error:\n' + log + '\n' + prog.fsrc.split('\n').map((l, i) => (i + 1) + ': ' + l).join('\n'));
+      throw new Error(log);
+    }
+    const u = {}, n = gl.getProgramParameter(prog.p, gl.ACTIVE_UNIFORMS);
+    for (let i = 0; i < n; i++) {
+      const info = gl.getActiveUniform(prog.p, i);
+      u[info.name.replace(/\[0\]$/, '')] = gl.getUniformLocation(prog.p, info.name);
+    }
+    prog.u = u; prog.ready = true;
+  }
+  return all;
+}
+// the main shader is compiled once per material group; every mesh is drawn range by range
+const V_SURFACE = 0, V_GROUND = 1, V_SCREEN = 2, V_PHOTO = 3, V_GLASS = 4, V_DECAL = 5;
+const VARIANT_OF = new Array(22).fill(V_SURFACE);
+VARIANT_OF[M_GROUND] = V_GROUND; VARIANT_OF[M_SCREEN] = V_SCREEN; VARIANT_OF[M_PHOTO] = V_PHOTO;
+VARIANT_OF[M_GLASS] = VARIANT_OF[M_MGLASS] = VARIANT_OF[M_FINDER] = VARIANT_OF[M_FLASHWIN] = V_GLASS;
+VARIANT_OF[M_DECAL] = VARIANT_OF[M_DECAL2] = V_DECAL;
+// Everything that lives inside the GL context is created by initGL(); all of it is invalidated by
+// a context loss, so the whole lot is rebuilt when the context is handed back.
+let progMain, progDepth, progBg, progBright, progDown, progBlur, progComp, progFlare;
+let atlas, dec, mesh, quadVao, emptyVao, shadowTex, shadowFbo, rawSampler;
+function initGL() {
+  if (gl.isContextLost()) return false;
+  programs.length = 0;
+  par = gl.getExtension('KHR_parallel_shader_compile');
+  progMain = [V_SURFACE, V_GROUND, V_SCREEN, V_PHOTO, V_GLASS, V_DECAL].map(v => makeProgram(VS_MAIN, fsMain(v)));
+  progDepth = makeProgram(VS_DEPTH, FS_DEPTH);
+  progBg = makeProgram(VS_POST, FS_BG);
+  progBright = makeProgram(VS_POST, FS_BRIGHT);
+  progDown = makeProgram(VS_POST, FS_DOWN);
+  progBlur = makeProgram(VS_POST, FS_BLUR);
+  progComp = makeProgram(VS_POST, FS_COMPOSITE);
+  progFlare = makeProgram(VS_FLARE, FS_FLARE);
+  atlas = buildLabelAtlas(gl);
+  dec = buildDecalMeshes(atlas.regions);
+  mesh = {
+    body: buildBodyMesh().upload(gl), barrel: buildBarrelMesh().upload(gl), ring: buildRingMesh().upload(gl),
+    dial: buildDialMesh().upload(gl), shutter: buildShutterMesh().upload(gl), key: buildKeyMesh().upload(gl),
+    door: buildDoorMesh().upload(gl), cassette: buildCassetteMesh().upload(gl), screen: buildScreenMesh().upload(gl),
+    photo: buildPhotoMesh().upload(gl), ground: buildGroundMesh().upload(gl),
+    decBody: dec.body.upload(gl), decBarrel: dec.barrel.upload(gl), decRing: dec.ring.upload(gl),
+    decDoor: dec.door.upload(gl), decCass: dec.cass.upload(gl),
+  };
+  quadVao = (() => {
+    const v = gl.createVertexArray(); gl.bindVertexArray(v);
+    const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    return v;
+  })();
+  emptyVao = gl.createVertexArray();
+
+  // shadow map (depth texture, sampled both with hardware PCF and raw for the blocker search)
+  shadowTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, shadowSize, shadowSize);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+  shadowFbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shadowTex, 0);
+  gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  rawSampler = gl.createSampler();
+  gl.samplerParameteri(rawSampler, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.samplerParameteri(rawSampler, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.samplerParameteri(rawSampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.samplerParameteri(rawSampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.samplerParameteri(rawSampler, gl.TEXTURE_COMPARE_MODE, gl.NONE);
+  rt = null;                                        // the old targets died with the old context
+  gl.bindVertexArray(null);
+  return true;
+}
+const SHADOW_R = 330, SHADOW_NEAR = 150, SHADOW_FAR = 1050;
+
+// render targets: MSAA scene buffer -> resolve -> bloom chain
+let rt = null;
+function makeTex(w, h) {
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  return { t, f, w, h };
+}
+function makeTargets(w, h) {
+  if (rt) {
+    gl.deleteFramebuffer(rt.ms); gl.deleteRenderbuffer(rt.col); gl.deleteRenderbuffer(rt.dep);
+    for (const o of [rt.scene, ...rt.lv.flatMap(l => [l.a, l.b])]) { gl.deleteFramebuffer(o.f); gl.deleteTexture(o.t); }
+  }
+  const want = QS_SAMPLES || (w * h > 2.6e6 ? Math.min(maxSamples, 2) : maxSamples);
+  const samples = Math.max(1, Math.min(want, gl.getParameter(gl.MAX_SAMPLES)));
+  const ms = gl.createFramebuffer(), col = gl.createRenderbuffer(), dep = gl.createRenderbuffer();
+  gl.bindRenderbuffer(gl.RENDERBUFFER, col);
+  gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, w, h);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, dep);
+  gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, w, h);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, ms);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, col);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, dep);
+  const scene = makeTex(w, h);
+  const lv = [1, 2, 3].map(s => {
+    const lw = Math.max(1, w >> s), lh = Math.max(1, h >> s);
+    return { a: makeTex(lw, lh), b: makeTex(lw, lh) };
+  });
+  rt = { ms, col, dep, scene, lv, w, h, samples };
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+
+initGL();
+
+// ---- WebGL context loss -----------------------------------------------------------------
+// Chrome may take the context away at any time (GPU process reset, out of memory, driver bug).
+// preventDefault() is what makes it hand a context back later; every GL object dies with the old
+// context, so initGL() rebuilds them all. Each loss also steps the quality down for the rest of
+// the session. `warm` / `last` belong to the main loop further down; events are dispatched
+// asynchronously, so they are always initialised by the time a handler runs.
+function stepDown() {
+  safe = Math.min(2, safe + 1);
+  try { sessionStorage.setItem('helio8-safe', String(safe)); } catch (e) { /* storage unavailable */ }
+  maxSamples = QS_SAMPLES || (safe >= 2 ? 1 : 2);
+  dprCap = safe >= 2 ? 1 : 1.5;
+  shadowSize = QS_SHADOW || (safe >= 2 ? 1024 : 2048);
+}
+canvas.addEventListener('webglcontextlost', e => {
+  e.preventDefault();
+  lost = true; ready = false; lostAt = performance.now();
+  statusEl.textContent = '图形上下文丢失，正在恢复…';
+  console.warn('HELIO 8: WebGL context lost');
+});
+canvas.addEventListener('webglcontextrestored', () => {
+  stepDown();
+  lost = !initGL();
+  lostAt = performance.now();
+  ready = false; warm = 0; last = performance.now();
+  if (!lost) console.warn('HELIO 8: WebGL context restored (quality level ' + safe + ')');
+});
+
+// ============================================================================
+//  state + simulation
+// ============================================================================
+const PACK = 8;                                    // exposures per film pack
+const STEP = Math.PI / 5, DIAL_LIM = STEP * 2;     // exposure dial: 5 detents, 36 degrees apart
+const EJECT_T = 1.55, DROOP = 0.055;
+const Z0 = FRONT_Z - PHOTO.l / 2 - 3, Z1 = FRONT_Z + PHOTO.l / 2 + 1.5;
+const CASS_OUT = 210;                               // how far the film pack slides out of the side
+const S = {
+  t: 0, power: false,
+  barrel: { x: 0, v: 0 }, shutter: { x: 0, v: 0, target: 0 }, key: { x: 0, v: 0, target: 0 },
+  door: { x: 0, v: 0, target: 0 }, dial: { x: 0, v: 0, target: 0, raw: 0 }, level: 0,
+  pressT: 0, count: PACK, battery: 4, charge: 0, chargeTime: 2.4, flashState: 0, flashT: 99, flashI: 0,
+  pending: false, busy: false, screenOn: 0, boot: 0, led: 0,
+  photos: [], cass: { x: 0, phase: '', t: 0, visible: true }, closeAt: 0,
+};
+const spring = (o, target, k, c, h) => { o.v += (-k * (o.x - target) - c * o.v) * h; o.x += o.v * h; };
+const rand = (a, b) => a + Math.random() * (b - a);
+const batteryBars = () => Math.max(1, Math.ceil(S.battery - 0.02));
+
+function togglePower() {
+  S.power = !S.power;
+  S.key.target = 1; S.pressT = 0.14;
+  Sfx.click();
+  if (S.power) {
+    S.boot = 1; S.charge = 0; S.flashState = 1; S.chargeTime = 2.4;
+    Sfx.powerOn(); Sfx.charge(S.chargeTime);
+  } else {
+    S.flashState = 0; S.pending = false;
+    Sfx.powerOff(); Sfx.stopCharge();
+  }
+}
+function pressShutter() {
+  S.shutter.target = 1; S.pressT = 0.13;
+  if (!S.power) { Sfx.click(); return; }
+  if (S.busy || S.door.target > 0.5 || S.door.x > 0.05) { Sfx.click(); return; }
+  if (S.count <= 0) { Sfx.click(); Sfx.empty(); return; }
+  Sfx.click();
+  S.pending = true;                                 // released as soon as the flash is charged
+}
+function fire() {
+  S.pending = false; S.busy = true;
+  S.count--; S.battery = Math.max(0.6, S.battery - 0.45);
+  S.flashT = 0; S.charge = 0; S.flashState = 1; S.chargeTime = 1.5;
+  Sfx.shutter(); Sfx.flash(); Sfx.charge(S.chargeTime);
+  Sfx.motor(EJECT_T - 0.12, 0.22);
+  S.photos.push({
+    seed: rand(1, 99), expo: S.level, dev: 0, state: 'eject', t: 0, born: -1,
+    x: 0, y: SLOT_Y, z: Z0, yaw: 0, pitch: 0, roll: 0, vx: 0, vy: 0, vz: 0, yawV: 0, droop: DROOP,
+  });
+  if (S.photos.length > 16) {                      // the table only holds so many prints
+    const k = S.photos.findIndex(p => p.state === 'rest');
+    if (k >= 0) S.photos.splice(k, 1);
+  }
+}
+// A second click on the open door swaps the pack: the one inside slides out, a fresh one slides in
+// and the door shuts itself. This works at any time, not only once the pack is used up.
+function clickDoor() {
+  if (S.busy || S.cass.phase) return;
+  if (S.door.target < 0.5) {                       // pop open
+    S.door.target = 1; S.cass.visible = S.count > 0;
+    Sfx.doorOpen();
+  } else {
+    S.cass.phase = S.cass.visible ? 'out' : 'in';
+    S.cass.t = 0;
+    if (S.cass.phase === 'in') { S.cass.x = CASS_OUT; S.cass.visible = true; }
+    Sfx.filmLoad();
+  }
+}
+function setLevel(lv) {
+  if (lv === S.level) return;
+  S.level = lv;
+  Sfx.tick();
+}
+
+// ---- photos ---------------------------------------------------------------------------
+function photoCorners(o) {
+  const c = Math.cos(o.yaw), s = Math.sin(o.yaw), hw = PHOTO.w / 2, hl = PHOTO.l / 2;
+  return [[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]].map(([lx, lz]) => [o.x + lx * c + lz * s, o.z - lx * s + lz * c]);
+}
+function overlap2D(a, b) {
+  const A = photoCorners(a), B = photoCorners(b);
+  for (const P of [A, B]) for (let i = 0; i < 2; i++) {
+    const ex = P[i + 1][0] - P[i][0], ez = P[i + 1][1] - P[i][1];
+    let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
+    for (const q of A) { const d = q[0] * ez - q[1] * ex; a0 = Math.min(a0, d); a1 = Math.max(a1, d); }
+    for (const q of B) { const d = q[0] * ez - q[1] * ex; b0 = Math.min(b0, d); b1 = Math.max(b1, d); }
+    if (a1 < b0 || b1 < a0) return false;
+  }
+  return true;
+}
+// height of whatever lies underneath photo p
+function supportHeight(p) {
+  let sup = 0;
+  for (const q of S.photos) {
+    if (q === p || q.state === 'held' || q.state === 'eject') continue;
+    if (q.y + PHOTO.t / 2 > p.y + 0.6) continue;
+    if (overlap2D(p, q)) sup = Math.max(sup, q.y + PHOTO.t / 2);
+  }
+  return sup;
+}
+function stepPhoto(p, h) {
+  const half = PHOTO.t / 2;
+  if (p.state === 'eject') {
+    p.t += h;
+    const u = clamp(p.t / EJECT_T, 0, 1);
+    const e = u < 0.1 ? 5 * u * u : u > 0.9 ? 0.9 - 5 * (1 - u) * (1 - u) : u - 0.05;     // trapezoid speed profile
+    p.z = lerp(Z0, Z1, e / 0.9);
+    p.pitch = DROOP * smooth(0.62, 1, u);
+    if (u >= 1) {
+      p.state = 'fall'; p.born = S.t; p.vy = 0;
+      p.vx = rand(-400, 400); p.vz = rand(40, 250); p.yawV = rand(-1.6, 1.6);
+      S.busy = false;
+    }
+  } else if (p.state === 'fall') {
+    p.vy -= 2600 * h; p.y += p.vy * h;
+    const sup = supportHeight(p);
+    let grounded = false;
+    if (p.y - half <= sup) {
+      p.y = sup + half;
+      if (p.vy < -90) { p.vy = -p.vy * 0.22; p.vx *= 0.7; p.vz *= 0.7; Sfx.tap(); }
+      else { p.vy = 0; grounded = true; }
+    }
+    p.x += p.vx * h; p.z += p.vz * h; p.yaw += p.yawV * h;
+    if (grounded) {
+      const sp = Math.hypot(p.vx, p.vz), dec = 1500 * h;
+      if (sp <= dec) { p.vx = p.vz = 0; } else { const k = (sp - dec) / sp; p.vx *= k; p.vz *= k; }
+      p.yawV *= Math.exp(-h * 9);
+      if (sp < 2 && Math.abs(p.yawV) < 0.03 && Math.abs(p.pitch) < 0.003) p.state = 'rest';
+    }
+    const hgt = Math.max(0, p.y - half - sup);
+    p.pitch += (p.droop * clamp(hgt / 12, 0, 1) - p.pitch) * Math.min(1, h * 18);
+    p.roll *= Math.exp(-h * 12);
+  } else if (p.state === 'rest') {
+    p.pitch *= Math.exp(-h * 14); p.roll *= Math.exp(-h * 14);
+    if (supportHeight(p) < p.y - half - 0.05) { p.state = 'fall'; p.vy = 0; p.vx = p.vz = 0; p.yawV = 0; p.droop = p.pitch; }
+  } else if (p.state === 'held') {
+    const k = Math.min(1, h * 14), ox = p.x, oz = p.z;
+    p.x += (drag.gx - p.x) * k; p.z += (drag.gz - p.z) * k;
+    const vx = (p.x - ox) / h, vz = (p.z - oz) / h;
+    p.vx += (vx - p.vx) * Math.min(1, h * 10); p.vz += (vz - p.vz) * Math.min(1, h * 10);
+    const ty = Math.max(14, supportHeight(p) + 12);
+    p.y += (ty - p.y) * Math.min(1, h * 10);
+    p.pitch += (clamp(p.vz * 0.0005, -0.22, 0.22) - p.pitch) * Math.min(1, h * 8);
+    p.roll += (clamp(-p.vx * 0.0005, -0.22, 0.22) - p.roll) * Math.min(1, h * 8);
+  }
+  if (p.born >= 0) p.dev = clamp((S.t - p.born) / 10, 0, 1);
+}
+
+function update(dt) {
+  S.t += dt;
+  const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
+  for (let i = 0; i < n; i++) {
+    spring(S.barrel, S.power ? 1 : 0, 150, 13.5, h);
+    if (S.pressT > 0) { S.pressT -= h; if (S.pressT <= 0) { S.shutter.target = 0; S.key.target = 0; } }
+    spring(S.shutter, S.shutter.target, 1500, 62, h);
+    spring(S.key, S.key.target, 1500, 62, h);
+    spring(S.door, S.door.target, 110, 11, h);
+    spring(S.dial, S.dial.target, 900, 52, h);
+    for (const p of S.photos) stepPhoto(p, h);
+  }
+  S.flashT += dt;
+  S.flashI = S.flashT < 2.5 ? Math.exp(-S.flashT / 0.075) + 0.10 * Math.exp(-S.flashT / 0.36) : 0;
+  if (S.power && S.flashState === 1) {
+    S.charge += dt / S.chargeTime;
+    if (S.charge >= 1) { S.charge = 1; S.flashState = 2; Sfx.ready(); }
+  }
+  if (S.pending && S.flashState === 2) fire();
+  S.screenOn += ((S.power ? 1 : 0) - S.screenOn) * Math.min(1, dt * 14);
+  S.boot = S.power ? Math.max(0, S.boot - dt / 0.42) : 0;
+  S.led += ((S.power ? 1 : 0) - S.led) * Math.min(1, dt * 10);
+  if (S.cass.phase) {
+    const c = S.cass;
+    c.t += dt;
+    if (c.phase === 'out') {                       // the pack inside slides out of the side
+      const u = clamp(c.t / 0.5, 0, 1);
+      c.x = CASS_OUT * smooth(0, 1, u);
+      if (u >= 1) { c.visible = false; c.phase = 'gap'; c.t = 0; }
+    } else if (c.phase === 'gap') {                // a beat before the fresh pack arrives
+      if (c.t >= 0.2) { c.phase = 'in'; c.t = 0; c.x = CASS_OUT; c.visible = true; Sfx.filmLoad(); }
+    } else {                                       // the fresh pack slides home, then the door shuts
+      const u = clamp(c.t / 0.75, 0, 1);
+      c.x = CASS_OUT * (1 - smooth(0, 1, u));
+      if (u >= 1) { c.phase = ''; c.x = 0; S.count = PACK; S.closeAt = S.t + 0.14; }
+    }
+  }
+  if (S.closeAt && S.t > S.closeAt) { S.closeAt = 0; S.door.target = 0; Sfx.doorClose(); }
+  updateView(dt);
+}
+
+function screenText() {
+  if (!S.power) return '';
+  if (S.boot > 0.05) return 'HELIO 8';
+  if (S.cass.phase) return 'LOADING';
+  if (S.door.target > 0.5) return S.count <= 0 ? 'LOAD FILM' : 'DOOR OPEN';
+  if (S.count <= 0) return 'FILM EMPTY';
+  if (S.pending || S.flashState === 1) return 'CHARGING';
+  return 'AUTO FOCUS';
+}
+const textArr = new Int32Array(15);
+function updateScreenText() {
+  const s = screenText();
+  for (let i = 0; i < 12; i++) textArr[i] = i < s.length ? glyphIndex(s[i]) : 0;
+  textArr[12] = glyphIndex('E'); textArr[13] = glyphIndex('X'); textArr[14] = glyphIndex('P');
+}
+
+// ---- part transforms -------------------------------------------------------------------
+const modelBarrel = () => lensFrame(LENS.ext * S.barrel.x);
+const modelRing = () => mul(lensFrame(LENS.ext * S.barrel.x), RY((S.barrel.x - 1) * 0.85));
+const modelDial = () => mul(topFrame(DIAL.x, DIAL.z), RY(S.dial.x));
+const modelShutter = () => mul(topFrame(SHUTTER.x, SHUTTER.z), T(0, -2.2 * S.shutter.x, 0));
+const modelKey = () => mul(T(78, KEY.y, KEY.z), RY(Math.PI / 2), T(0, 0, -1.2 * S.key.x));
+const modelDoor = () => mul(T(78.3, DOOR.y0, DOOR.z0), RY(S.door.x * 1.85));
+const modelCassette = () => T(S.cass.x, 0, 0);
+const modelScreen = () => mul(T(SCREEN.x, SCREEN.y, BACK_Z - 0.1), RY(Math.PI));
+const modelPhoto = p => mul(T(p.x, p.y, p.z), RY(p.yaw), RX(p.pitch), RZ(p.roll));
+
+// ---- orbit camera ----------------------------------------------------------------------
+const FOV = 30 * Math.PI / 180, NEAR = 40, FAR = 9000;
+const TARGET = [-6, 38, 52];
+const HOME = { az: 0.60, el: 0.38, dist: 540 };
+const EL_MIN = 0.05, EL_MAX = 1.45;
+const view = { az: HOME.az, el: HOME.el, dist: HOME.dist, azV: 0, elV: 0, distT: HOME.dist, idle: 0, returning: false, force: false };
+let eye = [0, 0, 0], camR = [1, 0, 0], camU = [0, 1, 0], camF = [0, 0, -1], VP = I4, viewM = I4, cssW = 1, cssH = 1;
+let drag = null;
+
+function updateView(dt) {
+  if (!drag || drag.mode !== 'orbit') {
+    view.az += view.azV * dt;
+    view.el = clamp(view.el + view.elV * dt, EL_MIN, EL_MAX);
+    const damp = Math.exp(-dt * 3.2);
+    view.azV *= damp; view.elV *= damp;
+    if (drag) { view.idle = 0; view.returning = false; }
+    else {
+      view.idle += dt;
+      // after the flick has died down, ease slowly back to the hero angle (unless zoomed in to inspect)
+      if ((view.idle > 2.4 && view.dist > HOME.dist * 0.8) || view.force) view.returning = true;
+      if (view.returning) {
+        let d = (HOME.az - view.az) % (Math.PI * 2);
+        if (d > Math.PI) d -= Math.PI * 2; else if (d < -Math.PI) d += Math.PI * 2;
+        const k = 1 - Math.exp(-dt * 0.85);
+        view.az += d * k; view.el += (HOME.el - view.el) * k;
+        if (Math.abs(d) < 0.0015 && Math.abs(HOME.el - view.el) < 0.0015) { view.returning = false; view.force = false; }
+      }
+    }
+  }
+  view.dist += (view.distT - view.dist) * (1 - Math.exp(-dt * 9));
+  const fit = Math.max(1, 1.3 / Math.max(cssW / cssH, 0.3));        // back off in narrow windows so the camera still fits
+  const ce = Math.cos(view.el), dist = view.dist * fit;
+  eye = [TARGET[0] + dist * Math.sin(view.az) * ce, TARGET[1] + dist * Math.sin(view.el), TARGET[2] + dist * Math.cos(view.az) * ce];
+  const vm = lookAt(eye, TARGET, [0, 1, 0]);
+  camR = [vm[0], vm[4], vm[8]]; camU = [vm[1], vm[5], vm[9]]; camF = [-vm[2], -vm[6], -vm[10]];
+  VP = mul(perspective(FOV, cssW / cssH, NEAR, FAR), vm);
+  viewM = vm;
+  return vm;
+}
+// ============================================================================
+//  rendering
+// ============================================================================
+const nm = new Float32Array(9);
+function draw(prog, m, M) {
+  gl.uniformMatrix4fv(prog.u.uModel, false, M);
+  if (prog.u.uNormalMat) {
+    nm[0] = M[0]; nm[1] = M[1]; nm[2] = M[2]; nm[3] = M[4]; nm[4] = M[5]; nm[5] = M[6]; nm[6] = M[8]; nm[7] = M[9]; nm[8] = M[10];
+    gl.uniformMatrix3fv(prog.u.uNormalMat, false, nm);
+  }
+  gl.bindVertexArray(m.vao);
+  gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
+}
+function sceneObjects() {
+  const o = [{ m: mesh.body, M: I4 }];
+  o.push({ m: mesh.barrel, M: modelBarrel() }, { m: mesh.ring, M: modelRing() }, { m: mesh.dial, M: modelDial() });
+  o.push({ m: mesh.shutter, M: modelShutter() }, { m: mesh.key, M: modelKey() }, { m: mesh.door, M: modelDoor() });
+  if (S.cass.visible) o.push({ m: mesh.cassette, M: modelCassette() });
+  for (const p of S.photos) o.push({ m: mesh.photo, M: modelPhoto(p), photo: p });
+  return o;
+}
+const BIAS = new Float32Array([0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0.5, 0.5, 0.5, 1]);
+const photoA = new Float32Array(64), photoB = new Float32Array(64);
+const rot = new Float32Array(9);
+const toWorld = d => [rot[0] * d[0] + rot[1] * d[1] + rot[2] * d[2], rot[3] * d[0] + rot[4] * d[1] + rot[5] * d[2], rot[6] * d[0] + rot[7] * d[1] + rot[8] * d[2]];
+
+function render() {
+  const w = rt.w, h = rt.h, vm = viewM;
+  rot[0] = vm[0]; rot[1] = vm[1]; rot[2] = vm[2]; rot[3] = vm[4]; rot[4] = vm[5]; rot[5] = vm[6]; rot[6] = vm[8]; rot[7] = vm[9]; rot[8] = vm[10];
+  const keyW = toWorld(KEY_V), fillW = toWorld(FILL_V), rimW = toWorld(RIM_V);
+  const exposure = 1.25 * (1 + 0.08 * S.flashI);
+  const objs = sceneObjects();
+
+  // ---- shadow map from the key light ----
+  const sc = [0, 30, 80];
+  const lightVP = mul(ortho(-SHADOW_R, SHADOW_R, -SHADOW_R, SHADOW_R, SHADOW_NEAR, SHADOW_FAR),
+    lookAt([sc[0] + keyW[0] * 600, sc[1] + keyW[1] * 600, sc[2] + keyW[2] * 600], sc, [0, 1, 0]));
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
+  gl.viewport(0, 0, shadowSize, shadowSize);
+  gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
+  gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
+  gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3);
+  gl.useProgram(progDepth.p);
+  gl.uniformMatrix4fv(progDepth.u.uViewProj, false, lightVP);
+  gl.uniform1f(progDepth.u.uDoorOpen, S.door.x);
+  for (const o of objs) draw(progDepth, o.m, o.M);
+  gl.disable(gl.POLYGON_OFFSET_FILL);
+
+  // ---- main pass (HDR, MSAA) ----
+  gl.bindFramebuffer(gl.FRAMEBUFFER, rt.ms);
+  gl.viewport(0, 0, w, h);
+  gl.clear(gl.DEPTH_BUFFER_BIT);
+  gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
+  gl.useProgram(progBg.p);
+  gl.uniform1f(progBg.u.uExposure, exposure);
+  gl.bindVertexArray(emptyVao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
+  gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
+
+  let np = 0;
+  for (const p of S.photos) {
+    if (np >= 16) break;
+    photoA[np * 4] = p.x; photoA[np * 4 + 1] = p.z; photoA[np * 4 + 2] = p.yaw; photoA[np * 4 + 3] = 1;
+    photoB[np * 4] = PHOTO.w / 2; photoB[np * 4 + 1] = PHOTO.l / 2; photoB[np * 4 + 2] = Math.max(0, p.y - PHOTO.t / 2); photoB[np * 4 + 3] = 0;
+    np++;
+  }
+  const shadowMat = mul(BIAS, lightVP);
+  for (const prog of progMain) {                       // uniforms that do not change during the frame
+    const u = prog.u;
+    gl.useProgram(prog.p);
+    gl.uniformMatrix4fv(u.uViewProj, false, VP);
+    gl.uniform3fv(u.uCamPos, eye);
+    gl.uniformMatrix3fv(u.uEnvRot, false, rot);
+    gl.uniform3fv(u.uKeyDir, keyW); gl.uniform3fv(u.uFillDir, fillW); gl.uniform3fv(u.uRimDir, rimW);
+    gl.uniform4f(u.uFlash, FLASH.x, FLASH.y, FRONT_Z + 4, S.flashI);
+    gl.uniform1f(u.uExposure, exposure);
+    gl.uniform1f(u.uTime, S.t);
+    gl.uniformMatrix4fv(u.uShadowMat, false, shadowMat);
+    gl.uniform4f(u.uShadowParams, 1 / shadowSize, SHADOW_FAR - SHADOW_NEAR, 2 * SHADOW_R / shadowSize, 0.11);
+    gl.uniform1f(u.uDoorOpen, S.door.x);
+    gl.uniform4f(u.uScreenA, S.screenOn, S.count, S.level + 2, batteryBars());
+    gl.uniform4f(u.uScreenB, S.flashState, S.charge, S.t, S.count <= 0 ? 1 : 0);
+    gl.uniform1f(u.uBoot, S.boot);
+    gl.uniform1iv(u.uText1, textArr);
+    gl.uniform1f(u.uLed, S.led);
+    gl.uniform4fv(u.uPhotoA, photoA); gl.uniform4fv(u.uPhotoB, photoB); gl.uniform1i(u.uPhotoCount, np);
+    gl.uniform1i(u.uShadowMap, 0); gl.uniform1i(u.uShadowRaw, 1); gl.uniform1i(u.uLabelTex, 2);
+  }
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, shadowTex); gl.bindSampler(1, rawSampler);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, atlas.tex);
+
+  // every mesh is drawn material range by material range, each with the shader variant it needs
+  const drawObj = o => {
+    for (const r of o.m.ranges) {
+      const prog = progMain[VARIANT_OF[r.mat]], u = prog.u;
+      gl.useProgram(prog.p);
+      gl.uniformMatrix4fv(u.uModel, false, o.M);
+      nm[0] = o.M[0]; nm[1] = o.M[1]; nm[2] = o.M[2]; nm[3] = o.M[4]; nm[4] = o.M[5]; nm[5] = o.M[6]; nm[6] = o.M[8]; nm[7] = o.M[9]; nm[8] = o.M[10];
+      gl.uniformMatrix3fv(u.uNormalMat, false, nm);
+      if (o.photo) gl.uniform4f(u.uPhoto, o.photo.seed, o.photo.dev, o.photo.expo, 0);
+      gl.bindVertexArray(o.m.vao);
+      gl.drawElements(gl.TRIANGLES, r.count, gl.UNSIGNED_INT, r.offset * 4);
+    }
+  };
+  drawObj({ m: mesh.ground, M: I4 });
+  for (const o of objs) drawObj(o);
+  drawObj({ m: mesh.screen, M: modelScreen() });
+
+  // silk-screen labels: alpha blended, nudged towards the camera
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+  gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -2);
+  drawObj({ m: mesh.decBody, M: I4 });
+  drawObj({ m: mesh.decBarrel, M: modelBarrel() });
+  drawObj({ m: mesh.decRing, M: modelRing() });
+  drawObj({ m: mesh.decDoor, M: modelDoor() });
+  if (S.cass.visible) drawObj({ m: mesh.decCass, M: modelCassette() });
+  gl.disable(gl.POLYGON_OFFSET_FILL);
+
+  // flash flare
+  if (S.flashI > 0.01) {
+    gl.blendFunc(gl.ONE, gl.ONE); gl.disable(gl.CULL_FACE);
+    gl.useProgram(progFlare.p);
+    gl.uniformMatrix4fv(progFlare.u.uViewProj, false, VP);
+    gl.uniform3f(progFlare.u.uCenter, FLASH.x - camF[0] * 25, FLASH.y - camF[1] * 25, FRONT_Z + 3 - camF[2] * 25);
+    gl.uniform3fv(progFlare.u.uCamRight, camR); gl.uniform3fv(progFlare.u.uCamUp, camU);
+    gl.uniform1f(progFlare.u.uSize, 130); gl.uniform1f(progFlare.u.uIntensity, S.flashI * 0.17);
+    gl.bindVertexArray(quadVao); gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.enable(gl.CULL_FACE);
+  }
+  gl.disable(gl.BLEND); gl.depthMask(true);
+  gl.bindSampler(1, null);
+
+  // ---- resolve, bloom, composite ----
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rt.ms);
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, rt.scene.f);
+  gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+  gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+  gl.bindVertexArray(emptyVao);
+  gl.activeTexture(gl.TEXTURE0);
+  const pass = (prog, target, src, setup) => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.f : null);
+    gl.viewport(0, 0, target ? target.w : w, target ? target.h : h);
+    gl.useProgram(prog.p);
+    gl.bindTexture(gl.TEXTURE_2D, src.t);
+    gl.uniform1i(prog.u.uTex, 0);
+    if (setup) setup(prog);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+  pass(progBright, rt.lv[0].a, rt.scene, p => gl.uniform2f(p.u.uTexel, 1 / w, 1 / h));
+  for (let i = 0; i < 3; i++) {
+    const L = rt.lv[i], prev = i > 0 ? rt.lv[i - 1].a : null;
+    if (prev) pass(progDown, L.a, prev, p => gl.uniform2f(p.u.uTexel, 1 / prev.w, 1 / prev.h));
+    pass(progBlur, L.b, L.a, p => gl.uniform2f(p.u.uDir, 1 / L.a.w, 0));
+    pass(progBlur, L.a, L.b, p => gl.uniform2f(p.u.uDir, 0, 1 / L.a.h));
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, w, h);
+  gl.useProgram(progComp.p);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, rt.scene.t); gl.uniform1i(progComp.u.uScene, 0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, rt.lv[0].a.t); gl.uniform1i(progComp.u.uB1, 1);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, rt.lv[1].a.t); gl.uniform1i(progComp.u.uB2, 2);
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, rt.lv[2].a.t); gl.uniform1i(progComp.u.uB3, 3);
+  gl.uniform1f(progComp.u.uExposure, 1);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.activeTexture(gl.TEXTURE0);
+}
+
+// ---- resolution + adaptive quality -------------------------------------------------------
+const q = new URLSearchParams(location.search);
+const lockScale = q.has('scale') ? clamp(parseFloat(q.get('scale')) || 1, 0.3, 1) : 0;
+let scale = lockScale || 1, ceilScale = 1, emaMs = 16.7, slow = 0, fast = 0, warm = 0;
+const MAX_PIXELS = 3.7e6;                          // a 4K / retina window must not ask for a gigantic MSAA buffer
+function resize() {
+  cssW = Math.max(1, canvas.clientWidth); cssH = Math.max(1, canvas.clientHeight);
+  const dpr = Math.min(window.devicePixelRatio || 1, dprCap) * scale;
+  let w = Math.max(2, Math.round(cssW * dpr)), h = Math.max(2, Math.round(cssH * dpr));
+  if (w * h > MAX_PIXELS) { const k = Math.sqrt(MAX_PIXELS / (w * h)); w = Math.max(2, Math.round(w * k)); h = Math.max(2, Math.round(h * k)); }
+  if (canvas.width !== w || canvas.height !== h || !rt) { canvas.width = w; canvas.height = h; makeTargets(w, h); }
+}
+// Keeps the frame rate at 60 fps by trading resolution on slower GPUs. requestAnimationFrame is
+// throttled by the compositor whenever the GPU cannot keep up, so the frame interval is the signal.
+function adapt(ms) {
+  if (lockScale || ms > 1000) return;                   // locked, or the tab was in the background
+  if (++warm <= 30) { emaMs = 16.7; slow = 0; return; }  // ignore the shader warm-up hitches
+  emaMs += (Math.min(ms, 100) - emaMs) * 0.06;
+  if (emaMs > 20.5) {
+    fast = 0;
+    if (++slow > 30 && scale > 0.5) {
+      const step = emaMs > 45 ? 0.30 : emaMs > 30 ? 0.20 : 0.15;
+      ceilScale = Math.max(0.5, scale - step); scale = ceilScale; slow = 0; emaMs = 16.7;
+    }
+  } else {
+    slow = 0;
+    if (emaMs < 17.6 && ++fast > 420 && scale < ceilScale) { scale = Math.min(ceilScale, scale + 0.15); fast = 0; }
+  }
+}
+
+// ============================================================================
+//  interaction: ray picking, orbit, dial, photos
+// ============================================================================
+function makeRay(cx, cy) {
+  const nx = (cx / cssW) * 2 - 1, ny = 1 - (cy / cssH) * 2, t = Math.tan(FOV / 2), a = t * cssW / cssH;
+  const d = [camF[0] + camR[0] * nx * a + camU[0] * ny * t, camF[1] + camR[1] * nx * a + camU[1] * ny * t, camF[2] + camR[2] * nx * a + camU[2] * ny * t];
+  const l = Math.hypot(d[0], d[1], d[2]);
+  return { ro: eye, rd: [d[0] / l, d[1] / l, d[2] / l] };
+}
+function project(p) {
+  const x = VP[0] * p[0] + VP[4] * p[1] + VP[8] * p[2] + VP[12], y = VP[1] * p[0] + VP[5] * p[1] + VP[9] * p[2] + VP[13];
+  const w = VP[3] * p[0] + VP[7] * p[1] + VP[11] * p[2] + VP[15];
+  return [(x / w * 0.5 + 0.5) * cssW, (0.5 - y / w * 0.5) * cssH];
+}
+function rayPlaneY(ray, y) {
+  const t = (y - ray.ro[1]) / ray.rd[1];
+  return t > 0 ? [ray.ro[0] + ray.rd[0] * t, ray.ro[2] + ray.rd[2] * t] : null;
+}
+function rayBox(ro, rd, mn, mx) {
+  let t0 = 0, t1 = 1e9;
+  for (let i = 0; i < 3; i++) {
+    const inv = 1 / (Math.abs(rd[i]) < 1e-9 ? 1e-9 : rd[i]);
+    let a = (mn[i] - ro[i]) * inv, b = (mx[i] - ro[i]) * inv;
+    if (a > b) { const s = a; a = b; b = s; }
+    if (a > t0) t0 = a;
+    if (b < t1) t1 = b;
+    if (t0 > t1) return -1;
+  }
+  return t0;
+}
+function rayLocal(M, ro, rd, mn, mx) { const Mi = invert(M); return rayBox(xfPoint(Mi, ro), xfDir(Mi, rd), mn, mx); }
+function rayBody(ro, rd) {                           // the shell is convex: a box cut by the sloped top
+  const c = Math.cos(SLOPE), s = Math.sin(SLOPE);
+  const planes = [[1, 0, 0, DIM.W / 2], [-1, 0, 0, DIM.W / 2], [0, 0, 1, DIM.D / 2], [0, 0, -1, DIM.D / 2], [0, -1, 0, -DIM.BASE], [0, c, s, c * topY(0)]];
+  let t0 = 0, t1 = 1e9;
+  for (const [nx, ny, nz, d] of planes) {
+    const den = nx * rd[0] + ny * rd[1] + nz * rd[2], dist = d - (nx * ro[0] + ny * ro[1] + nz * ro[2]);
+    if (Math.abs(den) < 1e-9) { if (dist < 0) return -1; continue; }
+    const t = dist / den;
+    if (den < 0) { if (t > t0) t0 = t; } else if (t < t1) t1 = t;
+    if (t0 > t1) return -1;
+  }
+  return t0;
+}
+function pick(ray) {
+  const { ro, rd } = ray;
+  let best = null, bt = 1e9;
+  const test = (t, type, photo) => { if (t >= 0 && t < bt) { bt = t; best = { t, type, photo }; } };
+  const tb = rayBody(ro, rd);
+  if (tb >= 0) {
+    const hp = [ro[0] + rd[0] * tb, ro[1] + rd[1] * tb, ro[2] + rd[2] * tb];
+    const inOpening = hp[0] > 77.9 && Math.abs(hp[2] - (DOOR.z0 + DOOR.len / 2)) < DOOR.len / 2 && Math.abs(hp[1] - (DOOR.y0 + DOOR.h / 2)) < DOOR.h / 2;
+    test(tb, inOpening && S.door.x > 0.05 ? 'door' : 'body');
+  }
+  test(rayLocal(modelShutter(), ro, rd, [-10.4, -2, -10.4], [10.4, 5.4, 10.4]), 'shutter');
+  test(rayLocal(topFrame(DIAL.x, DIAL.z), ro, rd, [-15.4, 0, -15.4], [15.4, 10.8, 15.4]), 'dial');
+  test(rayLocal(modelKey(), ro, rd, [-11, -5.5, -1], [11, 5.5, 2.6]), 'key');
+  test(rayLocal(modelDoor(), ro, rd, [-3.3, 0, 0], [1.0, DOOR.h, DOOR.len]), 'door');
+  if (S.door.x > 0.3 && S.cass.visible) test(rayLocal(modelCassette(), ro, rd, [53, 17, -41], [75.5, 67, 39]), 'door');
+  const hw = PHOTO.w / 2, hl = PHOTO.l / 2;
+  for (const p of S.photos) {
+    if (p.state === 'eject') continue;
+    test(rayLocal(modelPhoto(p), ro, rd, [-hw, -0.6, -hl], [hw, 0.6, hl]), 'photo', p);
+  }
+  return best;
+}
+
+const TIPS = {
+  shutter: () => !S.power ? '快门 · 先按电源键开机' : S.count <= 0 ? '快门 · 相纸已用完' : '快门 · 点击拍照',
+  key: () => S.power ? '电源键 · 点击关机' : '电源键 · 点击开机',
+  dial: () => '曝光旋钮 · 拖动调节（' + (S.level > 0 ? '+' : '') + S.level + '）',
+  door: () => S.door.target < 0.5 ? '相纸仓门 · 点击打开' : '相纸仓门 · 再点一下，换一包新相纸',
+  photo: () => '照片 · 按住拖动',
+};
+let hoverTip = '';
+// Cursor feedback only. This must never touch the `on` class: that class is what makes the canvas
+// visible (it starts at opacity 0), and assigning canvas.className used to wipe it out, so the
+// whole picture faded away the moment the pointer moved or a button was pressed.
+const CURSORS = ['pointer', 'ew', 'drag'];
+function setCursor(cls) {
+  for (const c of CURSORS) canvas.classList.toggle(c, c === cls);
+}
+function hover(e) {
+  const hit = pick(makeRay(e.clientX, e.clientY)), type = hit && TIPS[hit.type] ? hit.type : '';
+  setCursor(type === 'dial' ? 'ew' : type ? 'pointer' : '');
+  hoverTip = type ? TIPS[type]() : '';
+}
+
+canvas.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || drag) return;
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* synthetic event */ }
+  Sfx.ensure();
+  const ray = makeRay(e.clientX, e.clientY), hit = pick(ray);
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, mode: 'orbit', vx: 0, vy: 0, t: performance.now() };
+  if (hit) {
+    if (hit.type === 'photo') {
+      const p = hit.photo, g = rayPlaneY(ray, 14) || [p.x, p.z];
+      drag.mode = 'photo'; drag.photo = p;
+      drag.ox = p.x - g[0]; drag.oz = p.z - g[1]; drag.gx = p.x; drag.gz = p.z;
+      p.state = 'held'; p.vx = p.vy = p.vz = 0; p.yawV = 0;
+    } else if (hit.type === 'dial') {
+      const c = project(xfPoint(topFrame(DIAL.x, DIAL.z), [0, 6, 0]));
+      drag.mode = 'dial'; drag.cx = c[0]; drag.cy = c[1];
+      drag.a0 = Math.atan2(e.clientY - c[1], e.clientX - c[0]);
+      S.dial.raw = S.dial.x;
+    } else if (hit.type === 'shutter') { drag.mode = 'press'; pressShutter(); }
+    else if (hit.type === 'key') { drag.mode = 'press'; togglePower(); }
+    else if (hit.type === 'door') { drag.mode = 'press'; clickDoor(); }
+  }
+  setCursor('drag');
+  e.preventDefault();
+});
+canvas.addEventListener('pointermove', e => {
+  if (!drag) { hover(e); return; }
+  if (e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.mode === 'orbit') {
+    const k = 0.0052;
+    view.az -= dx * k; view.el = clamp(view.el + dy * k, EL_MIN, EL_MAX);
+    const now = performance.now(), dtm = Math.max(4, now - drag.t) / 1000; drag.t = now;
+    drag.vx = lerp(drag.vx, -dx * k / dtm, 0.6); drag.vy = lerp(drag.vy, dy * k / dtm, 0.6);
+  } else if (drag.mode === 'dial') {
+    const px = e.clientX - drag.cx, py = e.clientY - drag.cy;
+    if (px * px + py * py < 36) return;
+    const a = Math.atan2(py, px);
+    let d = a - drag.a0;
+    if (d > Math.PI) d -= Math.PI * 2; else if (d < -Math.PI) d += Math.PI * 2;
+    drag.a0 = a;
+    S.dial.raw = clamp(S.dial.raw - d, -DIAL_LIM, DIAL_LIM);
+    const near = clamp(Math.round(S.dial.raw / STEP), -2, 2) * STEP;
+    S.dial.target = S.dial.raw + (near - S.dial.raw) * 0.5;          // magnetic detents
+    setLevel(Math.round(near / STEP));
+  } else if (drag.mode === 'photo') {
+    const g = rayPlaneY(makeRay(e.clientX, e.clientY), 14);
+    if (!g) return;
+    const gx = clamp(g[0] + drag.ox, -340, 340);
+    let gz = clamp(g[1] + drag.oz, -40, 440);
+    if (Math.abs(gx) < 130 && gz < 126) gz = 126;                     // keep clear of the camera body
+    drag.gx = gx; drag.gz = gz;
+  }
+});
+function endDrag(e) {
+  if (!drag || (e && e.pointerId !== drag.id)) return;
+  if (drag.mode === 'orbit') { view.azV = clamp(drag.vx, -7, 7); view.elV = clamp(drag.vy, -4, 4); view.idle = 0; }
+  else if (drag.mode === 'dial') { S.dial.raw = S.dial.target = S.level * STEP; }
+  else if (drag.mode === 'photo') {
+    const p = drag.photo;
+    p.state = 'fall'; p.vy = 0; p.droop = p.pitch;
+    p.vx = clamp(p.vx, -500, 500); p.vz = clamp(p.vz, -500, 500);
+  }
+  drag = null; setCursor('');
+}
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('pointerleave', () => { if (!drag) { hoverTip = ''; setCursor(''); } });
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  view.distT = clamp(view.distT * Math.exp((e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY) * 0.0011), 190, 950);
+}, { passive: false });
+canvas.addEventListener('dblclick', () => { view.idle = 99; view.force = true; view.distT = HOME.dist; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+// ---- HUD ---------------------------------------------------------------------------------
+let lastStatus = '';
+function updateHud() {
+  let s = hoverTip;
+  if (!s) {
+    if (!S.power) s = '点击机身右侧的电源键开机';
+    else if (S.cass.phase) s = '正在更换相纸…';
+    else if (S.door.target > 0.5) s = '再点一下仓门，换上一包新相纸';
+    else if (S.count <= 0) s = '相纸已用完 · 点击侧面仓门更换';
+    else if (S.pending) s = '等待闪光灯充电…';
+    else if (S.busy) s = '正在出片…';
+    else if (S.flashState === 1) s = '闪光灯充电中…';
+    else s = '按顶部橙色快门拍照 · 拖动金属旋钮调节曝光';
+  }
+  if (s !== lastStatus) { lastStatus = s; statusEl.textContent = s; }
+}
+
+// ---- main loop ---------------------------------------------------------------------------
+let last = performance.now(), frames = 0, frozen = false, renderMs = 0, shown = false, renderErrors = 0;
+const DEBUG = q.has('debug');
+const MANUAL = q.has('manual');                  // ?manual: frames are driven by the test harness only
+function reveal() {                                          // the canvas only appears once there is a picture
+  if (shown) return;
+  shown = true;
+  if (MANUAL) canvas.style.transition = 'none';
+  canvas.classList.add('on');
+}
+function boot() {
+  try { ready = programsReady(); } catch (e) {
+    dead = true;
+    errBox.style.display = 'flex';
+    errBox.textContent = '着色器编译失败：' + e.message;
+    throw e;
+  }
+  return ready;
+}
+// If the context never comes back, reload the page (twice at most) before giving up with a message.
+function reloadOrFail() {
+  let n = 0;
+  try { n = parseInt(sessionStorage.getItem('helio8-reloads') || '0', 10) || 0; } catch (e) { /* storage unavailable */ }
+  dead = true;
+  if (n < 2) {
+    try { sessionStorage.setItem('helio8-reloads', String(n + 1)); } catch (e) { /* storage unavailable */ }
+    location.reload();
+  } else {
+    errBox.style.display = 'flex';
+    errBox.textContent = '图形上下文反复丢失，无法继续渲染。请关闭其他占用显卡的标签页后刷新页面，或在浏览器设置里开启硬件加速。';
+  }
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  const ms = now - last; last = now;
+  if (dead) return;
+  if (!lost && gl.isContextLost()) { lost = true; ready = false; lostAt = performance.now(); }
+  if (lost) {
+    if (!MANUAL && performance.now() - lostAt > 4000) reloadOrFail();
+    return;
+  }
+  if (!ready && !boot()) { statusEl.textContent = '正在编译着色器…'; return; }
+  if (frozen || MANUAL) return;
+  resize();
+  update(Math.min(ms / 1000, 0.05));
+  updateScreenText();
+  const t0 = performance.now();
+  try { render(); } catch (e) {
+    // a throwing frame would leave the cleared drawing buffer on screen, so bail out loudly
+    if (++renderErrors === 1) console.error(e);
+    if (renderErrors > 90) { dead = true; errBox.style.display = 'flex'; errBox.textContent = '渲染出错：' + (e && e.message ? e.message : e); }
+    return;
+  }
+  renderErrors = 0;
+  if (DEBUG) gl.finish();
+  renderMs = performance.now() - t0;
+  reveal();
+  updateHud();
+  if (DEBUG && frames < 8) console.log('frame ' + frames + ' interval ' + ms.toFixed(1) + 'ms render ' + renderMs.toFixed(1) + 'ms');
+  frames++;
+  if (frames === 900) { try { sessionStorage.removeItem('helio8-reloads'); } catch (e) { /* storage unavailable */ } }
+  adapt(ms);
+}
+resize();
+update(0);
+requestAnimationFrame(frame);
+
+// small handle for automated checks
+window.__helio = {
+  gl, canvas, S, view, HOME, TARGET, pick, project, makeRay, xfPoint, topFrame, togglePower, pressShutter, clickDoor, setLevel,
+  advance(sec) { const n = Math.ceil(sec / 0.016); for (let i = 0; i < n; i++) update(0.016); },
+  freeze(v) { frozen = !!v; last = performance.now(); },
+  ready: () => ready,
+  frame() { if (lost) return false; if (!ready && !boot()) return false; resize(); updateScreenText(); render(); reveal(); updateHud(); return true; },
+  snap() { this.frame(); return canvas.toDataURL('image/png'); },
+  grab() {                                            // raw RGBA read-back (bottom row first)
+    this.frame();
+    const w = canvas.width, h = canvas.height, px = new Uint8Array(w * h * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    let s = '';
+    for (let i = 0; i < px.length; i += 0x8000) s += String.fromCharCode.apply(null, px.subarray(i, i + 0x8000));
+    return { w, h, b64: btoa(s) };
+  },
+  info() { return { scale, w: canvas.width, h: canvas.height, fps: 1000 / emaMs, frames, emaMs, renderMs }; },
+  quality() {
+    return {
+      safe, maxSamples, dprCap, shadowSize, samples: rt ? rt.samples : 0, lost, ready, dead,
+      w: canvas.width, h: canvas.height, on: canvas.classList.contains('on'), cls: canvas.className,
+    };
+  },
+};
+})();
+</script>
+</body>
+</html>

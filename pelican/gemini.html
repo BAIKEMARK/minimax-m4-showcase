@@ -1,0 +1,3599 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="blueprint">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>机械解剖 · 鹈鹕骑行风洞实验室 | Pelican Aero-Mechanics Lab</title>
+<style>
+  :root {
+    --bg-main: #061426;
+    --bg-panel: rgba(8, 26, 48, 0.86);
+    --bg-panel-inner: rgba(5, 18, 34, 0.72);
+    --border-primary: rgba(96, 212, 255, 0.34);
+    --border-strong: rgba(114, 224, 255, 0.72);
+    --text-primary: #ddf4ff;
+    --text-secondary: #83bdd8;
+    --text-muted: #5284a1;
+    --accent: #4de1ff;
+    --accent-warm: #ffb84d;
+    --danger: #ff4757;
+    --success: #38ef7d;
+    --slider-track: rgba(77, 225, 255, 0.18);
+    --slider-thumb: #4de1ff;
+    --btn-bg: rgba(77, 225, 255, 0.1);
+    --btn-hover: rgba(77, 225, 255, 0.22);
+    --btn-active-bg: rgba(77, 225, 255, 0.28);
+    --font-ui: "SF Mono", "JetBrains Mono", "Fira Code", "Consolas", "PingFang SC", "Microsoft YaHei", monospace;
+    --font-title: "SF Mono", "Consolas", "PingFang SC", "Microsoft YaHei", monospace;
+    --shadow-panel: 0 8px 32px rgba(0, 0, 0, 0.45);
+  }
+
+  html[data-theme="davinci"] {
+    --bg-main: #e6d5b2;
+    --bg-panel: rgba(242, 228, 198, 0.9);
+    --bg-panel-inner: rgba(226, 206, 168, 0.65);
+    --border-primary: rgba(92, 58, 33, 0.35);
+    --border-strong: rgba(92, 58, 33, 0.78);
+    --text-primary: #2f1b0c;
+    --text-secondary: #5c3a21;
+    --text-muted: #825e3f;
+    --accent: #8f2a1d;
+    --accent-warm: #b5651d;
+    --danger: #b51f1f;
+    --success: #2d6a4f;
+    --slider-track: rgba(92, 58, 33, 0.22);
+    --slider-thumb: #6b2b1a;
+    --btn-bg: rgba(92, 58, 33, 0.08);
+    --btn-hover: rgba(92, 58, 33, 0.18);
+    --btn-active-bg: rgba(143, 42, 29, 0.2);
+    --font-ui: "Georgia", "Palatino Linotype", "Songti SC", "STSong", serif;
+    --font-title: "Georgia", "Palatino Linotype", "Songti SC", "STSong", serif;
+    --shadow-panel: 0 8px 28px rgba(58, 35, 18, 0.2);
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg-main);
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    transition: background 0.35s ease, color 0.35s ease;
+  }
+
+  .app-shell {
+    display: flex;
+    flex-direction: column;
+    width: 100vw;
+    height: 100vh;
+  }
+
+  /* Top Header */
+  .topbar {
+    height: 46px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    background: var(--bg-panel);
+    border-bottom: 1px solid var(--border-primary);
+    backdrop-filter: blur(8px);
+    z-index: 20;
+    gap: 10px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .brand-badge {
+    width: 24px;
+    height: 24px;
+    border: 1.5px solid var(--accent);
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--accent);
+    flex-shrink: 0;
+    position: relative;
+  }
+
+  .brand-badge::after {
+    content: "";
+    position: absolute;
+    inset: 3px;
+    border: 1px dashed var(--border-strong);
+  }
+
+  .brand-title {
+    font-family: var(--font-title);
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .brand-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+    letter-spacing: 1px;
+    margin-left: 6px;
+  }
+
+  .topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .hint-pill {
+    font-size: 11px;
+    color: var(--text-secondary);
+    padding: 4px 8px;
+    border: 1px dashed var(--border-primary);
+    background: var(--bg-panel-inner);
+    white-space: nowrap;
+  }
+
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border-primary);
+    background: var(--btn-bg);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 12px;
+    padding: 5px 10px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.18s ease;
+    white-space: nowrap;
+  }
+
+  .btn:hover {
+    background: var(--btn-hover);
+    border-color: var(--border-strong);
+  }
+
+  .btn.active {
+    background: var(--btn-active-bg);
+    border-color: var(--accent);
+    color: var(--accent);
+    box-shadow: inset 0 0 10px rgba(77, 225, 255, 0.16);
+  }
+
+  .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    display: inline-block;
+  }
+
+  .btn.active .status-dot {
+    background: var(--accent);
+    box-shadow: 0 0 6px var(--accent);
+  }
+
+  /* Main Workspace */
+  .workspace {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    position: relative;
+  }
+
+  .viewport-wrap {
+    flex: 1;
+    min-width: 0;
+    position: relative;
+    overflow: hidden;
+  }
+
+  #simCanvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .overload-banner {
+    position: absolute;
+    top: 28px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 5px 14px;
+    border: 1.5px solid var(--danger);
+    background: rgba(255, 40, 60, 0.18);
+    color: #ff6b78;
+    font-family: "SF Mono", "Consolas", monospace;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+    backdrop-filter: blur(4px);
+  }
+
+  html[data-theme="davinci"] .overload-banner {
+    background: rgba(181, 31, 31, 0.16);
+    color: #8f1414;
+  }
+
+  .overload-banner.visible {
+    opacity: 1;
+    animation: pulseWarn 0.7s infinite alternate;
+  }
+
+  @keyframes pulseWarn {
+    from { box-shadow: 0 0 4px rgba(255, 71, 87, 0.3); }
+    to { box-shadow: 0 0 18px rgba(255, 71, 87, 0.75); }
+  }
+
+  /* Side Engineering Control Panel & Telemetry HUD */
+  .panel {
+    width: 346px;
+    flex-shrink: 0;
+    background: var(--bg-panel);
+    border-left: 1px solid var(--border-primary);
+    box-shadow: var(--shadow-panel);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    padding: 10px 12px;
+    gap: 10px;
+    backdrop-filter: blur(10px);
+    z-index: 10;
+  }
+
+  .panel::-webkit-scrollbar {
+    width: 5px;
+  }
+  .panel::-webkit-scrollbar-thumb {
+    background: var(--border-primary);
+  }
+
+  .card {
+    background: var(--bg-panel-inner);
+    border: 1px solid var(--border-primary);
+    padding: 9px 10px;
+    position: relative;
+  }
+
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: var(--text-secondary);
+    border-bottom: 1px solid var(--border-primary);
+    padding-bottom: 5px;
+    margin-bottom: 8px;
+    text-transform: uppercase;
+  }
+
+  .mono {
+    font-family: "SF Mono", "JetBrains Mono", "Consolas", monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Speedometer + Telemetry Grid */
+  .hud-top {
+    display: grid;
+    grid-template-columns: 118px 1fr;
+    gap: 8px;
+    align-items: center;
+  }
+
+  #speedGauge {
+    width: 118px;
+    height: 92px;
+    display: block;
+  }
+
+  .metrics-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .metric-box {
+    border: 1px solid var(--border-primary);
+    padding: 5px 7px;
+    background: rgba(0, 0, 0, 0.08);
+  }
+
+  .metric-label {
+    font-size: 10px;
+    color: var(--text-muted);
+    display: block;
+    margin-bottom: 2px;
+  }
+
+  .metric-val {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+
+  .metric-unit {
+    font-size: 10px;
+    color: var(--text-secondary);
+    margin-left: 2px;
+  }
+
+  .metric-val.danger {
+    color: var(--danger);
+  }
+
+  /* Oscilloscope */
+  .scope-wrap {
+    margin-top: 8px;
+    border: 1px solid var(--border-primary);
+    background: rgba(0, 0, 0, 0.14);
+    padding: 4px;
+  }
+
+  .scope-legend {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10px;
+    color: var(--text-secondary);
+    margin-bottom: 3px;
+    padding: 0 2px;
+  }
+
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .swatch {
+    width: 10px;
+    height: 2px;
+    display: inline-block;
+  }
+
+  #scopeCanvas {
+    width: 100%;
+    height: 68px;
+    display: block;
+  }
+
+  /* Sliders */
+  .control-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .control-row {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .control-label-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 11.5px;
+  }
+
+  .control-name {
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  .control-readout {
+    color: var(--accent);
+    font-weight: 700;
+    font-size: 12px;
+  }
+
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 5px;
+    background: var(--slider-track);
+    outline: none;
+    border-radius: 1px;
+    cursor: pointer;
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 13px;
+    height: 13px;
+    background: var(--slider-thumb);
+    border: 1.5px solid var(--bg-main);
+    box-shadow: 0 0 0 1px var(--border-strong);
+    cursor: pointer;
+  }
+
+  input[type="range"]::-moz-range-thumb {
+    width: 13px;
+    height: 13px;
+    background: var(--slider-thumb);
+    border: 1.5px solid var(--bg-main);
+    border-radius: 0;
+    cursor: pointer;
+  }
+
+  .toggle-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+    margin-top: 2px;
+  }
+
+  .toggle-row .btn {
+    justify-content: center;
+    padding: 7px 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  .preset-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    margin-top: 6px;
+  }
+
+  .preset-row .btn {
+    justify-content: center;
+    font-size: 11px;
+    padding: 5px 4px;
+  }
+
+  .sub-telemetry {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5px;
+    margin-top: 6px;
+    font-size: 10px;
+    color: var(--text-secondary);
+    text-align: center;
+  }
+
+  .sub-cell {
+    border: 1px dashed var(--border-primary);
+    padding: 4px 2px;
+  }
+
+  .sub-cell strong {
+    display: block;
+    font-size: 11px;
+    color: var(--text-primary);
+    margin-top: 1px;
+  }
+
+  /* Responsive layout for narrow screens */
+  @media (max-width: 920px) {
+    .workspace {
+      flex-direction: column;
+    }
+    .viewport-wrap {
+      min-height: 54vh;
+    }
+    .panel {
+      width: 100%;
+      max-height: 46vh;
+      border-left: none;
+      border-top: 1px solid var(--border-primary);
+    }
+    .hint-pill, .brand-sub {
+      display: none;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge mono">PA</div>
+      <div>
+        <span class="brand-title">机械解剖 · 鹈鹕骑行风洞实验室</span>
+        <span class="brand-sub mono">PELICAN AERO-MECHANICS LAB // REV 4.2</span>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <div class="hint-pill">交互提示：点击鹈鹕发声 · 点击车把按响车铃</div>
+      <button class="btn" id="btnTheme" title="切换工程蓝图 / 达芬奇手稿风格">
+        <span class="status-dot"></span>
+        <span id="themeLabel">风格：精密蓝图</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="viewport-wrap" id="viewportWrap">
+      <canvas id="simCanvas"></canvas>
+      <div class="overload-banner" id="overloadBanner">⚠ OVERLOAD // 功率过载与轮胎热衰退警戒</div>
+    </section>
+
+    <aside class="panel">
+      <!-- Real-time Telemetry HUD -->
+      <div class="card">
+        <div class="card-header">
+          <span>实时遥测仪表盘 // TELEMETRY</span>
+          <span class="mono" id="fpsReadout">60 FPS</span>
+        </div>
+
+        <div class="hud-top">
+          <canvas id="speedGauge" width="236" height="184"></canvas>
+          <div class="metrics-grid">
+            <div class="metric-box">
+              <span class="metric-label">输出功率 POWER</span>
+              <span class="metric-val mono" id="valPower">0</span><span class="metric-unit">W</span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">风阻系数 CdA</span>
+              <span class="metric-val mono" id="valCda">0.42</span><span class="metric-unit">m²</span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">总阻力 F_TOTAL</span>
+              <span class="metric-val mono" id="valDrag">0</span><span class="metric-unit">N</span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">相对风速 V_AIR</span>
+              <span class="metric-val mono" id="valAirSpeed">0</span><span class="metric-unit">km/h</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="sub-telemetry mono">
+          <div class="sub-cell">齿盘比<strong id="valTeeth">46T : 18T</strong></div>
+          <div class="sub-cell">系统总质量<strong id="valMass">23.6 kg</strong></div>
+          <div class="sub-cell">CG前移 / 压缩<strong id="valCgFork">+0mm / 4mm</strong></div>
+        </div>
+
+        <div class="scope-wrap">
+          <div class="scope-legend mono">
+            <span class="legend-item"><i class="swatch" id="swatchPow" style="background:#4de1ff"></i>功率 W</span>
+            <span class="legend-item"><i class="swatch" id="swatchDrag" style="background:#ff6b6b"></i>风阻 N</span>
+            <span id="scopePeak">PEAK 0W</span>
+          </div>
+          <canvas id="scopeCanvas" width="600" height="136"></canvas>
+        </div>
+      </div>
+
+      <!-- Interactive Lab Controls -->
+      <div class="card">
+        <div class="card-header">
+          <span>风洞工况控制台 // ACTUATORS</span>
+          <span class="mono" id="gearSyncTag">ω_w = ω_c × R</span>
+        </div>
+
+        <div class="control-list">
+          <div class="control-row">
+            <div class="control-label-row">
+              <span class="control-name">1. 踩踏功率 / 踏频</span>
+              <span class="control-readout mono" id="outCadence">72 RPM</span>
+            </div>
+            <input type="range" id="slCadence" min="0" max="130" step="1" value="72">
+          </div>
+
+          <div class="control-row">
+            <div class="control-label-row">
+              <span class="control-name">2. 齿轮变速比</span>
+              <span class="control-readout mono" id="outGear">2.60×</span>
+            </div>
+            <input type="range" id="slGear" min="1.20" max="4.80" step="0.05" value="2.60">
+          </div>
+
+          <div class="control-row">
+            <div class="control-label-row">
+              <span class="control-name">3. 路面坡度</span>
+              <span class="control-readout mono" id="outSlope">+3.0°</span>
+            </div>
+            <input type="range" id="slSlope" min="-15" max="25" step="0.5" value="3">
+          </div>
+
+          <div class="control-row">
+            <div class="control-label-row">
+              <span class="control-name">4. 逆风风速</span>
+              <span class="control-readout mono" id="outWind">28 km/h</span>
+            </div>
+            <input type="range" id="slWind" min="0" max="120" step="1" value="28">
+          </div>
+
+          <div class="control-row">
+            <div class="control-label-row">
+              <span class="control-name">5. 喉囊载鱼量</span>
+              <span class="control-readout mono" id="outFish">3 条 (2.55 kg)</span>
+            </div>
+            <input type="range" id="slFish" min="0" max="10" step="1" value="3">
+          </div>
+        </div>
+
+        <div class="toggle-row" style="margin-top:10px;">
+          <button class="btn" id="btnXray">
+            <span class="status-dot"></span>
+            <span>X 光结构透视</span>
+          </button>
+          <button class="btn" id="btnAudio">
+            <span class="status-dot"></span>
+            <span>物理音效合成</span>
+          </button>
+        </div>
+
+        <div class="preset-row">
+          <button class="btn" id="preCruise">常规巡航</button>
+          <button class="btn" id="preClimb">满载爬坡</button>
+          <button class="btn" id="preOverload">极限破风</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. THEME PALETTES & PROCEDURAL PARCHMENT TEXTURE
+  // =========================================================================
+  const THEMES = {
+    blueprint: {
+      name: '精密蓝图',
+      bgTop: '#061529',
+      bgBottom: '#0a2240',
+      gridMinor: 'rgba(77, 225, 255, 0.065)',
+      gridMajor: 'rgba(77, 225, 255, 0.16)',
+      rulerBg: 'rgba(5, 17, 32, 0.85)',
+      rulerLine: 'rgba(104, 218, 255, 0.45)',
+      rulerText: 'rgba(138, 225, 255, 0.78)',
+      horizon: 'rgba(77, 225, 255, 0.25)',
+      roadFill: 'rgba(12, 36, 66, 0.85)',
+      roadLine: '#6be5ff',
+      roadDash: 'rgba(107, 229, 255, 0.35)',
+      frameStroke: '#9feaff',
+      frameFill: 'rgba(77, 225, 255, 0.12)',
+      tireStroke: '#d6f5ff',
+      tireFill: 'rgba(6, 20, 38, 0.92)',
+      spoke: 'rgba(159, 234, 255, 0.55)',
+      chain: '#74e8ff',
+      spring: '#ffcf66',
+      pelicanBody: 'rgba(210, 244, 255, 0.92)',
+      pelicanShade: 'rgba(116, 198, 232, 0.45)',
+      pelicanStroke: '#72e3ff',
+      beakFill: 'rgba(255, 196, 92, 0.88)',
+      pouchFill: 'rgba(255, 166, 77, 0.44)',
+      pouchStroke: '#ffc45c',
+      legFill: '#f6a84b',
+      fishFill: 'rgba(92, 225, 255, 0.72)',
+      fishStroke: '#dff9ff',
+      streamline: 'rgba(98, 224, 255, 0.32)',
+      streamPulse: 'rgba(195, 248, 255, 0.85)',
+      wake: 'rgba(255, 140, 120, 0.34)',
+      calloutLine: 'rgba(130, 226, 255, 0.65)',
+      calloutText: '#d9f6ff',
+      calloutSub: '#7ec4df',
+      vecThrust: '#38ef7d',
+      vecDrag: '#ff5268',
+      vecGravity: '#ffbe44',
+      vecLift: '#9d8cff',
+      cgA: '#4de1ff',
+      cgB: '#07172b',
+      xrayShell: 'rgba(90, 220, 255, 0.14)',
+      xrayBone: '#e9fbff',
+      xrayBoneGlow: 'rgba(77, 225, 255, 0.65)',
+      xrayFish: '#70ffea',
+      scopePower: '#4de1ff',
+      scopeDrag: '#ff5e73',
+      scopeGrid: 'rgba(77, 225, 255, 0.14)',
+      smoke: '210, 240, 255',
+      spark: '#ffae42',
+      font: '"SF Mono", "JetBrains Mono", "Consolas", monospace'
+    },
+    davinci: {
+      name: '达芬奇手稿',
+      bgTop: '#f3e5c8',
+      bgBottom: '#dcc59a',
+      gridMinor: 'rgba(105, 68, 38, 0.075)',
+      gridMajor: 'rgba(105, 68, 38, 0.17)',
+      rulerBg: 'rgba(232, 213, 175, 0.9)',
+      rulerLine: 'rgba(92, 58, 33, 0.5)',
+      rulerText: 'rgba(74, 44, 22, 0.82)',
+      horizon: 'rgba(110, 68, 36, 0.3)',
+      roadFill: 'rgba(196, 170, 126, 0.55)',
+      roadLine: '#4a2c16',
+      roadDash: 'rgba(92, 58, 33, 0.42)',
+      frameStroke: '#3b2110',
+      frameFill: 'rgba(128, 86, 48, 0.16)',
+      tireStroke: '#2e190b',
+      tireFill: 'rgba(222, 198, 155, 0.85)',
+      spoke: 'rgba(74, 44, 22, 0.48)',
+      chain: '#593319',
+      spring: '#8f2a1d',
+      pelicanBody: 'rgba(247, 236, 211, 0.92)',
+      pelicanShade: 'rgba(168, 126, 79, 0.34)',
+      pelicanStroke: '#3c2210',
+      beakFill: 'rgba(209, 146, 74, 0.72)',
+      pouchFill: 'rgba(186, 114, 58, 0.36)',
+      pouchStroke: '#613418',
+      legFill: '#b56e35',
+      fishFill: 'rgba(84, 108, 112, 0.58)',
+      fishStroke: '#2e190b',
+      streamline: 'rgba(84, 55, 32, 0.28)',
+      streamPulse: 'rgba(143, 42, 29, 0.72)',
+      wake: 'rgba(143, 42, 29, 0.35)',
+      calloutLine: 'rgba(92, 58, 33, 0.65)',
+      calloutText: '#2f1a0c',
+      calloutSub: '#6e4728',
+      vecThrust: '#236b43',
+      vecDrag: '#a8231a',
+      vecGravity: '#9c5a11',
+      vecLift: '#4b3f82',
+      cgA: '#8f2a1d',
+      cgB: '#f2e2c2',
+      xrayShell: 'rgba(110, 68, 36, 0.12)',
+      xrayBone: '#3b2110',
+      xrayBoneGlow: 'rgba(163, 42, 29, 0.35)',
+      xrayFish: '#8f2a1d',
+      scopePower: '#2b5b70',
+      scopeDrag: '#a8231a',
+      scopeGrid: 'rgba(92, 58, 33, 0.15)',
+      smoke: '96, 68, 44',
+      spark: '#c43b1d',
+      font: '"Georgia", "Palatino Linotype", "Consolas", serif'
+    }
+  };
+
+  function createParchmentPattern() {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const g = c.getContext('2d');
+    const img = g.createImageData(256, 256);
+    const d = img.data;
+    let seed = 13379;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    for (let i = 0; i < d.length; i += 4) {
+      const n = (rand() - 0.5) * 26;
+      d[i] = 232 + n;
+      d[i + 1] = 213 + n * 0.9;
+      d[i + 2] = 175 + n * 0.75;
+      d[i + 3] = 34;
+    }
+    g.putImageData(img, 0, 0);
+    // Subtle organic fibers & age speckles
+    g.strokeStyle = 'rgba(110, 72, 36, 0.06)';
+    g.lineWidth = 0.7;
+    for (let i = 0; i < 60; i++) {
+      const x = rand() * 256;
+      const y = rand() * 256;
+      const len = 8 + rand() * 20;
+      const ang = rand() * Math.PI * 2;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+      g.stroke();
+    }
+    g.fillStyle = 'rgba(110, 68, 32, 0.08)';
+    for (let i = 0; i < 40; i++) {
+      g.beginPath();
+      g.arc(rand() * 256, rand() * 256, 0.5 + rand() * 1.4, 0, Math.PI * 2);
+      g.fill();
+    }
+    return c;
+  }
+
+  // =========================================================================
+  // 2. PURE WEB AUDIO API PHYSICAL SOUND SYNTHESIZER
+  // =========================================================================
+  class AeroSoundEngine {
+    constructor() {
+      this.ctx = null;
+      this.enabled = false;
+      this.windGain = null;
+      this.windFilterLP = null;
+      this.windFilterBP = null;
+      this.howlGain = null;
+      this.howlFilter = null;
+      this.masterGain = null;
+      this.clickAccum = 0;
+      this.lastClickTime = 0;
+    }
+
+    init() {
+      if (this.ctx) return;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      this.ctx = new AudioCtx();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = 0.0001;
+      this.masterGain.connect(this.ctx.destination);
+
+      // Generate 3s pink-tinted noise buffer for wind tunnel airflow
+      const sr = this.ctx.sampleRate;
+      const len = sr * 3;
+      const buf = this.ctx.createBuffer(1, len, sr);
+      const data = buf.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + w * 0.0555179;
+        b1 = 0.99332 * b1 + w * 0.0750759;
+        b2 = 0.96900 * b2 + w * 0.1538520;
+        b3 = 0.86650 * b3 + w * 0.3104856;
+        b4 = 0.55000 * b4 + w * 0.5329522;
+        b5 = -0.7616 * b5 - w * 0.0168980;
+        data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.075;
+        b6 = w * 0.115926;
+      }
+
+      const windSrc = this.ctx.createBufferSource();
+      windSrc.buffer = buf;
+      windSrc.loop = true;
+
+      this.windFilterBP = this.ctx.createBiquadFilter();
+      this.windFilterBP.type = 'bandpass';
+      this.windFilterBP.frequency.value = 320;
+      this.windFilterBP.Q.value = 0.85;
+
+      this.windFilterLP = this.ctx.createBiquadFilter();
+      this.windFilterLP.type = 'lowpass';
+      this.windFilterLP.frequency.value = 900;
+
+      this.windGain = this.ctx.createGain();
+      this.windGain.gain.value = 0.001;
+
+      windSrc.connect(this.windFilterBP);
+      this.windFilterBP.connect(this.windFilterLP);
+      this.windFilterLP.connect(this.windGain);
+      this.windGain.connect(this.masterGain);
+
+      // High-speed tunnel whistle/howl branch
+      this.howlFilter = this.ctx.createBiquadFilter();
+      this.howlFilter.type = 'bandpass';
+      this.howlFilter.frequency.value = 950;
+      this.howlFilter.Q.value = 9.0;
+
+      this.howlGain = this.ctx.createGain();
+      this.howlGain.gain.value = 0.0001;
+
+      windSrc.connect(this.howlFilter);
+      this.howlFilter.connect(this.howlGain);
+      this.howlGain.connect(this.masterGain);
+
+      windSrc.start();
+    }
+
+    setEnabled(flag) {
+      this.enabled = flag;
+      if (flag) {
+        this.init();
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+        if (this.masterGain) {
+          this.masterGain.gain.setTargetAtTime(0.75, this.ctx.currentTime, 0.06);
+        }
+      } else if (this.masterGain && this.ctx) {
+        this.masterGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.06);
+      }
+    }
+
+    update(dt, airSpeedMs, wheelOmega, cadenceRpm, rearTeeth) {
+      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+      const now = this.ctx.currentTime;
+
+      // Wind tunnel noise modulation
+      const windNorm = Math.min(1.3, airSpeedMs / 36);
+      const bpFreq = 160 + airSpeedMs * 34;
+      const lpFreq = 450 + airSpeedMs * 62;
+      const targetWindGain = 0.03 + Math.pow(windNorm, 1.45) * 0.42;
+
+      this.windFilterBP.frequency.setTargetAtTime(bpFreq, now, 0.08);
+      this.windFilterLP.frequency.setTargetAtTime(lpFreq, now, 0.08);
+      this.windGain.gain.setTargetAtTime(targetWindGain, now, 0.08);
+
+      // High-wind vortex whistle
+      const howlAmt = Math.max(0, (airSpeedMs - 16) / 30);
+      this.howlFilter.frequency.setTargetAtTime(620 + airSpeedMs * 26, now, 0.1);
+      this.howlGain.gain.setTargetAtTime(howlAmt * howlAmt * 0.16, now, 0.1);
+
+      // Drivetrain chain / freehub pawl clicks strictly coupled to wheel speed
+      const ticksPerSec = (wheelOmega / (Math.PI * 2)) * Math.max(8, rearTeeth * 0.65);
+      this.clickAccum += ticksPerSec * dt;
+      if (this.clickAccum >= 1) {
+        this.clickAccum -= Math.floor(this.clickAccum);
+        if (now - this.lastClickTime > 0.022 && wheelOmega > 0.25) {
+          this.lastClickTime = now;
+          this.triggerMechanicalClick(cadenceRpm > 0.5, wheelOmega);
+        }
+      }
+    }
+
+    triggerMechanicalClick(isPedaling, wheelOmega) {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const filter = this.ctx.createBiquadFilter();
+
+      // Subtle mechanical chain tick while pedaling, crisper freehub ratchet buzz if coasting
+      osc.type = isPedaling ? 'triangle' : 'square';
+      const baseFreq = isPedaling ? (1750 + Math.random() * 320) : (2650 + Math.random() * 250);
+      osc.frequency.setValueAtTime(baseFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(520, now + 0.011);
+
+      filter.type = 'highpass';
+      filter.frequency.value = 1100;
+
+      const vol = Math.min(0.065, 0.016 + wheelOmega * 0.0012);
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.014);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain);
+
+      osc.start(now);
+      osc.stop(now + 0.016);
+    }
+
+    playPelicanSquawk() {
+      if (!this.enabled) this.setEnabled(true);
+      if (!this.ctx) return;
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+
+      const now = this.ctx.currentTime;
+      // Double waterfowl "GAA-GAA!" honk/squawk using formant-filtered sawtooth + FM
+      [0, 0.17].forEach((offset, idx) => {
+        const t = now + offset;
+        const dur = idx === 0 ? 0.13 : 0.20;
+
+        const carrier = this.ctx.createOscillator();
+        const mod = this.ctx.createOscillator();
+        const modGain = this.ctx.createGain();
+        const f1 = this.ctx.createBiquadFilter();
+        const f2 = this.ctx.createBiquadFilter();
+        const env = this.ctx.createGain();
+
+        carrier.type = 'sawtooth';
+        const startF = idx === 0 ? 295 : 265;
+        carrier.frequency.setValueAtTime(startF, t);
+        carrier.frequency.exponentialRampToValueAtTime(startF * 0.72, t + dur);
+
+        mod.type = 'sine';
+        mod.frequency.setValueAtTime(34, t);
+        modGain.gain.setValueAtTime(26, t);
+        mod.connect(modGain);
+        modGain.connect(carrier.frequency);
+
+        f1.type = 'bandpass';
+        f1.frequency.setValueAtTime(idx === 0 ? 860 : 780, t);
+        f1.frequency.linearRampToValueAtTime(620, t + dur);
+        f1.Q.value = 3.2;
+
+        f2.type = 'peaking';
+        f2.frequency.setValueAtTime(1550, t);
+        f2.gain.value = 9;
+        f2.Q.value = 2.5;
+
+        env.gain.setValueAtTime(0.0001, t);
+        env.gain.linearRampToValueAtTime(0.32, t + 0.02);
+        env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+        carrier.connect(f1);
+        f1.connect(f2);
+        f2.connect(env);
+        env.connect(this.masterGain);
+
+        carrier.start(t);
+        mod.start(t);
+        carrier.stop(t + dur + 0.02);
+        mod.stop(t + dur + 0.02);
+      });
+    }
+
+    playBikeBell() {
+      if (!this.enabled) this.setEnabled(true);
+      if (!this.ctx) return;
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+
+      const now = this.ctx.currentTime;
+      const partials = [
+        { freq: 2380, amp: 0.24, decay: 0.85 },
+        { freq: 4860, amp: 0.14, decay: 0.55 },
+        { freq: 7210, amp: 0.07, decay: 0.30 }
+      ];
+      [0, 0.13].forEach((offset) => {
+        const t = now + offset;
+        partials.forEach((p) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(p.freq, t);
+          gain.gain.setValueAtTime(0.0001, t);
+          gain.gain.linearRampToValueAtTime(p.amp, t + 0.004);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t + p.decay);
+          osc.connect(gain);
+          gain.connect(this.masterGain);
+          osc.start(t);
+          osc.stop(t + p.decay + 0.02);
+        });
+      });
+    }
+  }
+
+  // =========================================================================
+  // 3. STATE, PHYSICS MODEL & GEOMETRY CONSTANTS
+  // =========================================================================
+  const state = {
+    theme: 'blueprint',
+    cadenceRpm: 72,
+    gearRatio: 2.60,
+    slopeDeg: 3.0,
+    windKmh: 28,
+    fishCount: 3,
+    xray: false,
+    audioOn: false,
+
+    // Dynamic simulation variables
+    time: 0,
+    crankAngle: 0,
+    rearWheelAngle: 0,
+    frontWheelAngle: 0,
+    chainOffset: 0,
+    roadScroll: 0,
+    tuck: 0.25,          // 0 = upright, 1 = full aero tuck
+    forkComp: 6,         // px compression (0..26)
+    forkVel: 0,
+    beakOpen: 0,         // squawk jaw animation
+    bellRingAnim: 0,
+
+    // Computed Telemetry
+    groundSpeedMs: 0,
+    groundSpeedKmh: 0,
+    airSpeedMs: 0,
+    airSpeedKmh: 0,
+    totalMassKg: 23.55,
+    cda: 0.42,
+    thrustN: 0,
+    dragN: 0,
+    gravityN: 0,
+    liftN: 0,
+    rollingN: 0,
+    totalResistanceN: 0,
+    powerW: 0,
+    overload: false,
+    cgLocal: { x: -20, y: -125 },
+    cgShiftMm: 0,
+    forkTravelMm: 0,
+    frontTeeth: 46,
+    rearTeeth: 18,
+    frameStress: {
+      chainStay: 0.1,
+      downTube: 0.1,
+      seatTube: 0.1,
+      topTube: 0.1,
+      fork: 0.1
+    }
+  };
+
+  // Bike base logical coordinates (origin at road contact midpoint, +x right, +y down)
+  const WHEEL_R = 54;
+  const BASE_GEO = {
+    RA: { x: -96, y: -WHEEL_R },     // Rear Axle
+    FA: { x: 106, y: -WHEEL_R },     // Front Axle
+    BB: { x: -16, y: -47 },          // Bottom Bracket
+    ST: { x: -54, y: -138 },         // Seat Cluster
+    SAD: { x: -64, y: -158 },        // Saddle Center
+    HTB: { x: 70, y: -126 },         // Head Tube Bottom
+    HTT: { x: 60, y: -154 },         // Head Tube Top
+    STEM: { x: 64, y: -168 },        // Stem
+    GRIP: { x: 84, y: -170 },        // Aero Handlebar Grip
+    CRANK_LEN: 28,
+    LEG_L1: 93,                      // Femur / Tibiotarsus
+    LEG_L2: 91,                      // Tarsometatarsus
+    WING_L1: 58,                     // Humerus
+    WING_L2: 56                      // Forearm
+  };
+
+  // Fish inside pouch physics states (up to 10 fish)
+  const fishStates = Array.from({ length: 10 }, (_, i) => ({
+    id: i,
+    seed: (i * 1.73 + 0.5),
+    sloshY: 0,
+    sloshVy: 0,
+    wigglePhase: i * 1.15,
+    scale: 0.84 + ((i * 37) % 10) * 0.032,
+    tintShift: ((i * 53) % 20) - 10
+  }));
+
+  // Particles: thermal heat shimmer, tire smoke, overload sparks, wind tracers, acoustic ripples
+  const smokeParticles = [];
+  const sparkParticles = [];
+  const windTracers = Array.from({ length: 65 }, () => ({
+    x: (Math.random() - 0.5) * 1100,
+    y: -340 + Math.random() * 380,
+    speedMul: 0.85 + Math.random() * 0.35,
+    len: 14 + Math.random() * 28,
+    alpha: 0.25 + Math.random() * 0.55
+  }));
+  const ripples = [];
+
+  // Oscilloscope circular history buffers
+  const SCOPE_LEN = 180;
+  const powerHistory = new Float32Array(SCOPE_LEN);
+  const dragHistory = new Float32Array(SCOPE_LEN);
+  let scopeSampleTimer = 0;
+
+  // Last viewport transform for accurate click hit-testing
+  const viewXform = { cx: 400, cy: 320, scale: 1, slopeRad: 0 };
+  const hitTargets = { pelicanCenter: { x: 10, y: -200 }, head: { x: 60, y: -240 }, grip: { x: 84, y: -170 } };
+
+  // =========================================================================
+  // 4. DOM REFERENCES & CONTROLS WIRING
+  // =========================================================================
+  const simCanvas = document.getElementById('simCanvas');
+  const ctx = simCanvas.getContext('2d');
+  const viewportWrap = document.getElementById('viewportWrap');
+  const gaugeCanvas = document.getElementById('speedGauge');
+  const gctx = gaugeCanvas.getContext('2d');
+  const scopeCanvas = document.getElementById('scopeCanvas');
+  const sctx = scopeCanvas.getContext('2d');
+
+  const parchmentCanvas = createParchmentPattern();
+  let parchmentPattern = null;
+
+  const sound = new AeroSoundEngine();
+
+  const dom = {
+    btnTheme: document.getElementById('btnTheme'),
+    themeLabel: document.getElementById('themeLabel'),
+    btnXray: document.getElementById('btnXray'),
+    btnAudio: document.getElementById('btnAudio'),
+    overloadBanner: document.getElementById('overloadBanner'),
+    fpsReadout: document.getElementById('fpsReadout'),
+    valPower: document.getElementById('valPower'),
+    valCda: document.getElementById('valCda'),
+    valDrag: document.getElementById('valDrag'),
+    valAirSpeed: document.getElementById('valAirSpeed'),
+    valTeeth: document.getElementById('valTeeth'),
+    valMass: document.getElementById('valMass'),
+    valCgFork: document.getElementById('valCgFork'),
+    scopePeak: document.getElementById('scopePeak'),
+    swatchPow: document.getElementById('swatchPow'),
+    swatchDrag: document.getElementById('swatchDrag'),
+    slCadence: document.getElementById('slCadence'),
+    slGear: document.getElementById('slGear'),
+    slSlope: document.getElementById('slSlope'),
+    slWind: document.getElementById('slWind'),
+    slFish: document.getElementById('slFish'),
+    outCadence: document.getElementById('outCadence'),
+    outGear: document.getElementById('outGear'),
+    outSlope: document.getElementById('outSlope'),
+    outWind: document.getElementById('outWind'),
+    outFish: document.getElementById('outFish'),
+    preCruise: document.getElementById('preCruise'),
+    preClimb: document.getElementById('preClimb'),
+    preOverload: document.getElementById('preOverload')
+  };
+
+  function syncControlLabels() {
+    dom.outCadence.textContent = `${state.cadenceRpm} RPM`;
+    dom.outGear.textContent = `${state.gearRatio.toFixed(2)}×`;
+    const sign = state.slopeDeg > 0 ? '+' : '';
+    dom.outSlope.textContent = `${sign}${state.slopeDeg.toFixed(1)}°`;
+    dom.outWind.textContent = `${state.windKmh} km/h`;
+    dom.outFish.textContent = `${state.fishCount} 条 (${(state.fishCount * 0.85).toFixed(2)} kg)`;
+  }
+
+  dom.slCadence.addEventListener('input', (e) => { state.cadenceRpm = +e.target.value; syncControlLabels(); });
+  dom.slGear.addEventListener('input', (e) => { state.gearRatio = +e.target.value; syncControlLabels(); });
+  dom.slSlope.addEventListener('input', (e) => { state.slopeDeg = +e.target.value; syncControlLabels(); });
+  dom.slWind.addEventListener('input', (e) => { state.windKmh = +e.target.value; syncControlLabels(); });
+  dom.slFish.addEventListener('input', (e) => { state.fishCount = +e.target.value; syncControlLabels(); });
+
+  dom.btnTheme.addEventListener('click', () => {
+    state.theme = state.theme === 'blueprint' ? 'davinci' : 'blueprint';
+    document.documentElement.setAttribute('data-theme', state.theme);
+    const t = THEMES[state.theme];
+    dom.themeLabel.textContent = `风格：${t.name}`;
+    dom.btnTheme.classList.toggle('active', state.theme === 'davinci');
+    dom.swatchPow.style.background = t.scopePower;
+    dom.swatchDrag.style.background = t.scopeDrag;
+  });
+
+  dom.btnXray.addEventListener('click', () => {
+    state.xray = !state.xray;
+    dom.btnXray.classList.toggle('active', state.xray);
+  });
+
+  dom.btnAudio.addEventListener('click', () => {
+    state.audioOn = !state.audioOn;
+    sound.setEnabled(state.audioOn);
+    dom.btnAudio.classList.toggle('active', state.audioOn);
+  });
+
+  function applyPreset(cadence, gear, slope, wind, fish) {
+    state.cadenceRpm = cadence;
+    state.gearRatio = gear;
+    state.slopeDeg = slope;
+    state.windKmh = wind;
+    state.fishCount = fish;
+    dom.slCadence.value = cadence;
+    dom.slGear.value = gear;
+    dom.slSlope.value = slope;
+    dom.slWind.value = wind;
+    dom.slFish.value = fish;
+    syncControlLabels();
+  }
+
+  dom.preCruise.addEventListener('click', () => applyPreset(72, 2.60, 2.0, 24, 2));
+  dom.preClimb.addEventListener('click', () => applyPreset(68, 1.55, 18.5, 36, 10));
+  dom.preOverload.addEventListener('click', () => applyPreset(118, 4.45, 5.0, 108, 6));
+
+  syncControlLabels();
+
+  // Interactive clicking on Pelican (squawk) or Handlebar/Bike (bell)
+  function clientToBikeLocal(clientX, clientY) {
+    const rect = simCanvas.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const dx = (sx - viewXform.cx) / viewXform.scale;
+    const dy = (sy - viewXform.cy) / viewXform.scale;
+    // Canvas rotated by -slopeRad, so inverse rotates by +slopeRad
+    const cos = Math.cos(viewXform.slopeRad);
+    const sin = Math.sin(viewXform.slopeRad);
+    return {
+      x: dx * cos - dy * sin,
+      y: dx * sin + dy * cos
+    };
+  }
+
+  simCanvas.addEventListener('pointerdown', (e) => {
+    const pt = clientToBikeLocal(e.clientX, e.clientY);
+    const dHead = Math.hypot(pt.x - hitTargets.head.x, pt.y - hitTargets.head.y);
+    const dBody = Math.hypot(pt.x - hitTargets.pelicanCenter.x, pt.y - hitTargets.pelicanCenter.y);
+    const dGrip = Math.hypot(pt.x - hitTargets.grip.x, pt.y - hitTargets.grip.y);
+
+    if (dGrip < 34) {
+      if (!state.audioOn) {
+        state.audioOn = true;
+        dom.btnAudio.classList.add('active');
+      }
+      sound.playBikeBell();
+      state.bellRingAnim = 1.0;
+      ripples.push({ x: hitTargets.grip.x, y: hitTargets.grip.y, r: 8, maxR: 68, alpha: 1, text: 'RING!' });
+    } else if (dHead < 78 || dBody < 68) {
+      if (!state.audioOn) {
+        state.audioOn = true;
+        dom.btnAudio.classList.add('active');
+      }
+      sound.playPelicanSquawk();
+      state.beakOpen = 1.0;
+      ripples.push({ x: hitTargets.head.x + 36, y: hitTargets.head.y - 6, r: 10, maxR: 84, alpha: 1, text: 'GAA-GAA!' });
+    }
+  });
+
+  simCanvas.addEventListener('pointermove', (e) => {
+    const pt = clientToBikeLocal(e.clientX, e.clientY);
+    const over =
+      Math.hypot(pt.x - hitTargets.grip.x, pt.y - hitTargets.grip.y) < 34 ||
+      Math.hypot(pt.x - hitTargets.head.x, pt.y - hitTargets.head.y) < 78 ||
+      Math.hypot(pt.x - hitTargets.pelicanCenter.x, pt.y - hitTargets.pelicanCenter.y) < 68;
+    simCanvas.style.cursor = over ? 'pointer' : 'crosshair';
+  });
+
+  // HiDPI Canvas Resizing
+  let viewW = 800, viewH = 600, dpr = 1;
+  function resizeCanvas() {
+    const rect = viewportWrap.getBoundingClientRect();
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    viewW = Math.max(300, rect.width);
+    viewH = Math.max(260, rect.height);
+    simCanvas.width = Math.round(viewW * dpr);
+    simCanvas.height = Math.round(viewH * dpr);
+    parchmentPattern = ctx.createPattern(parchmentCanvas, 'repeat');
+  }
+  new ResizeObserver(resizeCanvas).observe(viewportWrap);
+  resizeCanvas();
+
+  // =========================================================================
+  // 5. MATHEMATICAL UTILITIES: 2-BONE IK, BEZIER, STRESS COLORMAP
+  // =========================================================================
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  /**
+   * Exact analytical 2D Two-Bone Inverse Kinematics solver.
+   * @param {number} hx Root X
+   * @param {number} hy Root Y
+   * @param {number} tx Target X
+   * @param {number} ty Target Y
+   * @param {number} L1 Upper segment length
+   * @param {number} L2 Lower segment length
+   * @param {number} bendDir +1 or -1 for joint bend orientation
+   */
+  function solveTwoBoneIK(hx, hy, tx, ty, L1, L2, bendDir) {
+    const dx = tx - hx;
+    const dy = ty - hy;
+    const rawDist = Math.hypot(dx, dy);
+    const minDist = Math.abs(L1 - L2) + 0.5;
+    const maxDist = L1 + L2 - 0.5;
+    const d = clamp(rawDist, minDist, maxDist);
+
+    const baseAngle = Math.atan2(dy, dx);
+    const cosA = clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1);
+    const alpha = Math.acos(cosA);
+    const theta1 = baseAngle + bendDir * alpha;
+
+    const jx = hx + Math.cos(theta1) * L1;
+    const jy = hy + Math.sin(theta1) * L1;
+    const fx = rawDist > maxDist ? hx + (dx / rawDist) * maxDist : tx;
+    const fy = rawDist > maxDist ? hy + (dy / rawDist) * maxDist : ty;
+
+    return { hx, hy, jx, jy, ex: fx, ey: fy, theta1 };
+  }
+
+  function cubicBezierPoint(p0, p1, p2, p3, t) {
+    const u = 1 - t;
+    const tt = t * t, uu = u * u;
+    const uuu = uu * u, ttt = tt * t;
+    return {
+      x: uuu * p0.x + 3 * uu * t * p1.x + 3 * u * tt * p2.x + ttt * p3.x,
+      y: uuu * p0.y + 3 * uu * t * p1.y + 3 * u * tt * p2.y + ttt * p3.y
+    };
+  }
+
+  function stressToColor(val, isDavinci) {
+    const v = clamp(val, 0, 1);
+    if (v < 0.5) {
+      const t = v * 2;
+      const r = Math.round(lerp(isDavinci ? 35 : 0, 255, t));
+      const g = Math.round(lerp(isDavinci ? 155 : 235, 215, t));
+      const b = Math.round(lerp(isDavinci ? 175 : 255, 45, t));
+      return `rgb(${r},${g},${b})`;
+    } else {
+      const t = (v - 0.5) * 2;
+      const r = 255;
+      const g = Math.round(lerp(215, 36, t));
+      const b = Math.round(lerp(45, 58, t));
+      return `rgb(${r},${g},${b})`;
+    }
+  }
+
+  // Rotate point around pivot by angle (radians)
+  function rotateAround(pt, pivot, ang) {
+    const c = Math.cos(ang), s = Math.sin(ang);
+    const dx = pt.x - pivot.x, dy = pt.y - pivot.y;
+    return { x: pivot.x + dx * c - dy * s, y: pivot.y + dx * s + dy * c };
+  }
+
+  // =========================================================================
+  // 6. PHYSICS ENGINE STEP
+  // =========================================================================
+  function getDrivetrainRadii(ratio) {
+    // Ratio spans 1.20 .. 4.80
+    const norm = clamp((ratio - 1.2) / 3.6, 0, 1);
+    const frontR = lerp(14.5, 27.5, norm);
+    const rearR = lerp(16.5, 7.6, norm);
+    // Representative tooth counts matching exact ratio closely
+    const frontTeeth = Math.round(lerp(34, 56, norm));
+    const rearTeeth = Math.max(11, Math.round(frontTeeth / ratio));
+    return { frontR, rearR, frontTeeth, rearTeeth };
+  }
+
+  function updatePhysics(dt) {
+    state.time += dt;
+
+    // 1. Exact Drivetrain Kinematics (Rear wheel RPM strictly = Cadence × Gear Ratio)
+    const crankOmega = (state.cadenceRpm * Math.PI * 2) / 60; // rad/s
+    const wheelOmega = crankOmega * state.gearRatio;          // STRICT COUPLING
+    const wheelRadiusMeters = 0.34;                           // 700c wheel radius
+
+    state.crankAngle = (state.crankAngle + crankOmega * dt) % (Math.PI * 2);
+    state.rearWheelAngle = (state.rearWheelAngle + wheelOmega * dt) % (Math.PI * 2);
+    state.frontWheelAngle = (state.frontWheelAngle + wheelOmega * dt) % (Math.PI * 2);
+
+    const { frontR, rearR, frontTeeth, rearTeeth } = getDrivetrainRadii(state.gearRatio);
+    state.frontTeeth = frontTeeth;
+    state.rearTeeth = rearTeeth;
+
+    // Linear chain link travel in logical pixels = crankOmega * frontR * dt
+    state.chainOffset += crankOmega * frontR * dt;
+
+    // Ground & relative wind speed
+    state.groundSpeedMs = wheelOmega * wheelRadiusMeters;
+    state.groundSpeedKmh = state.groundSpeedMs * 3.6;
+    const windMs = state.windKmh / 3.6;
+    state.airSpeedMs = state.groundSpeedMs + windMs;
+    state.airSpeedKmh = state.airSpeedMs * 3.6;
+
+    // Road scrolling in pixels
+    state.roadScroll = (state.roadScroll + wheelOmega * WHEEL_R * dt) % 1200;
+
+    // 2. Smooth Aero Tuck Posture driven by headwind & relative airspeed
+    const tuckTarget = clamp((state.windKmh / 92) * 0.82 + (state.groundSpeedKmh / 90) * 0.28, 0, 1);
+    state.tuck = lerp(state.tuck, tuckTarget, 1 - Math.exp(-5.5 * dt));
+
+    // 3. Mass, Pouch Fish Load & Center of Gravity (CG) Calculation
+    const bikeMass = 11.5;
+    const pelicanMass = 9.5;
+    const fishMass = state.fishCount * 0.85;
+    state.totalMassKg = bikeMass + pelicanMass + fishMass;
+
+    // Dynamic CG in bike local coordinates
+    const bikeCg = { x: 2, y: -88 };
+    const pelicanCg = {
+      x: lerp(-30, 8, state.tuck),
+      y: lerp(-196, -168, state.tuck)
+    };
+    const pouchCg = {
+      x: lerp(62, 118, state.tuck),
+      y: lerp(-215, -165, state.tuck) + state.fishCount * 3.5
+    };
+
+    const cgX = (bikeMass * bikeCg.x + pelicanMass * pelicanCg.x + fishMass * pouchCg.x) / state.totalMassKg;
+    const cgY = (bikeMass * bikeCg.y + pelicanMass * pelicanCg.y + fishMass * pouchCg.y) / state.totalMassKg;
+    state.cgLocal.x = cgX;
+    state.cgLocal.y = cgY;
+
+    // Baseline CG X (0 fish, upright) ~ -12.5
+    state.cgShiftMm = (cgX - (-12.5)) * 2.2;
+
+    // 4. Aerodynamic Forces, Slope Gravity & Mechanical Power
+    const slopeRad = (state.slopeDeg * Math.PI) / 180;
+    const g = 9.81;
+    const rho = 1.225;
+
+    // CdA drops with aero tuck, increases with fish pouch frontal drag
+    state.cda = 0.44 - 0.155 * state.tuck + 0.017 * state.fishCount;
+    const q = 0.5 * rho * state.airSpeedMs * state.airSpeedMs; // Dynamic pressure
+
+    state.dragN = q * state.cda;
+    // Aero lift transitions from slight positive lift when upright to downforce in aero tuck
+    const clA = 0.07 - 0.21 * state.tuck + 0.008 * state.fishCount;
+    state.liftN = q * clA;
+
+    state.gravityN = state.totalMassKg * g * Math.sin(slopeRad);
+    const normalForceN = Math.max(0, state.totalMassKg * g * Math.cos(slopeRad) - state.liftN);
+    state.rollingN = state.groundSpeedMs > 0.02 ? 0.0058 * normalForceN : 0;
+
+    state.totalResistanceN = state.dragN + state.gravityN + state.rollingN;
+
+    if (state.cadenceRpm > 0) {
+      state.thrustN = Math.max(0, state.totalResistanceN);
+      const mechPower = (state.thrustN * state.groundSpeedMs) / 0.96;
+      state.powerW = Math.max(0, mechPower + state.cadenceRpm * 0.18);
+    } else {
+      state.thrustN = 0;
+      state.powerW = 0;
+    }
+
+    // 5. Front Fork Helical Suspension Spring Physics
+    // Front wheel static load fraction increases as CG shifts forward or going downhill
+    const wheelbase = BASE_GEO.FA.x - BASE_GEO.RA.x;
+    const frontFrac = clamp((cgX - BASE_GEO.RA.x) / wheelbase - Math.sin(slopeRad) * 0.22, 0.2, 0.85);
+    const downforceFront = Math.max(0, -state.liftN) * 0.55;
+    const roadBump =
+      state.groundSpeedMs > 0.2
+        ? Math.sin(state.time * (12 + state.groundSpeedMs * 1.4)) * 1.25 +
+          Math.sin(state.crankAngle * 2) * (0.7 + state.powerW * 0.0012)
+        : 0;
+
+    const targetComp = clamp(
+      3.5 + (frontFrac * state.totalMassKg * 0.92 - 6.0) + state.fishCount * 1.25 + downforceFront * 0.03 + roadBump,
+      2.5,
+      25.5
+    );
+    const springK = 120;
+    const dampC = 14;
+    const forkAcc = (targetComp - state.forkComp) * springK - state.forkVel * dampC;
+    state.forkVel += forkAcc * dt;
+    state.forkComp = clamp(state.forkComp + state.forkVel * dt, 2, 26);
+    state.forkTravelMm = state.forkComp * 2.4;
+
+    // 6. Fish Jostling Inside Pouch
+    const bumpImpulse = Math.sin(state.crankAngle * 2) * (0.4 + state.cadenceRpm * 0.015) +
+      Math.cos(state.time * 16) * (state.groundSpeedMs * 0.12);
+    for (let i = 0; i < fishStates.length; i++) {
+      const f = fishStates[i];
+      const fAcc = -95 * f.sloshY - 8.5 * f.sloshVy + bumpImpulse * (18 + (i % 3) * 6);
+      f.sloshVy += fAcc * dt;
+      f.sloshY = clamp(f.sloshY + f.sloshVy * dt, -9, 9);
+      f.wigglePhase += dt * (4.5 + (i % 4) * 1.3 + state.airSpeedMs * 0.12);
+    }
+
+    // 7. Frame FEA Stress Distribution (for X-Ray Stress Heatmap)
+    state.frameStress.chainStay = clamp(state.thrustN / 260 + state.powerW / 1200, 0.05, 1);
+    state.frameStress.downTube = clamp((state.thrustN * 0.7 + state.dragN * 0.8 + state.forkComp * 5) / 360, 0.05, 1);
+    state.frameStress.fork = clamp((state.forkComp - 2) / 22 + state.fishCount * 0.04, 0.05, 1);
+    state.frameStress.seatTube = clamp((state.totalMassKg * 4 + state.powerW * 0.35) / 520, 0.05, 1);
+    state.frameStress.topTube = clamp((state.dragN * 0.9 + state.forkComp * 4.5) / 310, 0.05, 1);
+
+    // 8. Overload Detection & Thermal Tire Friction Particles
+    state.overload = state.powerW > 680 || state.windKmh >= 90 || state.groundSpeedKmh > 62;
+    dom.overloadBanner.classList.toggle('visible', state.overload);
+
+    if (state.overload && state.groundSpeedMs > 1.5) {
+      const rate = state.powerW > 1100 ? 3 : 2;
+      for (let k = 0; k < rate; k++) {
+        if (Math.random() < 0.75) {
+          smokeParticles.push({
+            x: BASE_GEO.RA.x - 4 + (Math.random() - 0.5) * 10,
+            y: -2 - Math.random() * 4,
+            vx: -45 - state.airSpeedMs * 6 - Math.random() * 40,
+            vy: -14 - Math.random() * 24,
+            r: 4 + Math.random() * 6,
+            life: 1.0,
+            decay: 0.95 + Math.random() * 0.6
+          });
+        }
+        if (Math.random() < 0.45) {
+          sparkParticles.push({
+            x: BASE_GEO.RA.x - 6,
+            y: -2,
+            vx: -90 - state.airSpeedMs * 9 - Math.random() * 90,
+            vy: -25 - Math.random() * 75,
+            life: 1.0,
+            decay: 2.2 + Math.random() * 1.4
+          });
+        }
+      }
+    }
+
+    // Update particles
+    for (let i = smokeParticles.length - 1; i >= 0; i--) {
+      const p = smokeParticles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.r += 16 * dt;
+      p.life -= p.decay * dt;
+      if (p.life <= 0) smokeParticles.splice(i, 1);
+    }
+    for (let i = sparkParticles.length - 1; i >= 0; i--) {
+      const p = sparkParticles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 220 * dt;
+      p.life -= p.decay * dt;
+      if (p.life <= 0) sparkParticles.splice(i, 1);
+    }
+
+    // Update wind tracers
+    const tracerSpeed = Math.max(35, state.airSpeedMs * 24);
+    for (let i = 0; i < windTracers.length; i++) {
+      const tr = windTracers[i];
+      tr.x -= tracerSpeed * tr.speedMul * dt;
+      if (tr.x < -560) {
+        tr.x = 560 + Math.random() * 120;
+        tr.y = -340 + Math.random() * 380;
+      }
+    }
+
+    // Update interaction animations
+    if (state.beakOpen > 0) state.beakOpen = Math.max(0, state.beakOpen - dt * 2.8);
+    if (state.bellRingAnim > 0) state.bellRingAnim = Math.max(0, state.bellRingAnim - dt * 2.5);
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const rp = ripples[i];
+      rp.r += 110 * dt;
+      rp.alpha -= 1.45 * dt;
+      if (rp.alpha <= 0) ripples.splice(i, 1);
+    }
+
+    // Push oscilloscope history at ~30 Hz
+    scopeSampleTimer += dt;
+    if (scopeSampleTimer >= 1 / 30) {
+      scopeSampleTimer = 0;
+      powerHistory.copyWithin(0, 1);
+      dragHistory.copyWithin(0, 1);
+      powerHistory[SCOPE_LEN - 1] = state.powerW;
+      dragHistory[SCOPE_LEN - 1] = state.dragN;
+    }
+
+    // Sound engine sync
+    sound.update(dt, state.airSpeedMs, wheelOmega, state.cadenceRpm, state.rearTeeth);
+  }
+
+  // =========================================================================
+  // 7. RIG KINEMATICS (FRAME PITCH, PELICAN POSTURE, TWO-BONE IK)
+  // =========================================================================
+  function computeRig() {
+    // Front fork compression causes slight clockwise chassis pitch around Rear Axle
+    const pitchAngle = ((state.forkComp - 4) / (BASE_GEO.FA.x - BASE_GEO.RA.x)) * 0.92;
+    const RA = BASE_GEO.RA;
+    const FA = BASE_GEO.FA;
+
+    const BB = rotateAround(BASE_GEO.BB, RA, pitchAngle);
+    const ST = rotateAround(BASE_GEO.ST, RA, pitchAngle);
+    const SAD = rotateAround(BASE_GEO.SAD, RA, pitchAngle);
+    const HTB = rotateAround(BASE_GEO.HTB, RA, pitchAngle);
+    const HTT = rotateAround(BASE_GEO.HTT, RA, pitchAngle);
+    const STEM = rotateAround(BASE_GEO.STEM, RA, pitchAngle);
+    const GRIP = rotateAround(BASE_GEO.GRIP, RA, pitchAngle);
+
+    // Pedals (Right = foreground at crankAngle, Left = background at crankAngle + PI)
+    const crankR = BASE_GEO.CRANK_LEN;
+    const pedalNear = {
+      x: BB.x + Math.cos(state.crankAngle) * crankR,
+      y: BB.y + Math.sin(state.crankAngle) * crankR
+    };
+    const pedalFar = {
+      x: BB.x + Math.cos(state.crankAngle + Math.PI) * crankR,
+      y: BB.y + Math.sin(state.crankAngle + Math.PI) * crankR
+    };
+
+    // Pelican Hip anchored above saddle with slight pedaling micro-rock & aero shift
+    const hipBobY = Math.sin(state.crankAngle * 2) * 1.8;
+    const HIP = {
+      x: SAD.x - 4 + state.tuck * 10,
+      y: SAD.y - 14 + state.tuck * 6 + hipBobY
+    };
+
+    // Torso axis transitions from upright (-38 deg) to flat aero tuck (-9 deg)
+    const torsoAngle = lerp(-0.66, -0.15, state.tuck);
+    const torsoLen = 92;
+    const CHEST = {
+      x: HIP.x + Math.cos(torsoAngle) * torsoLen,
+      y: HIP.y + Math.sin(torsoAngle) * torsoLen
+    };
+    const SHOULDER = {
+      x: HIP.x + Math.cos(torsoAngle) * (torsoLen * 0.72),
+      y: HIP.y + Math.sin(torsoAngle) * (torsoLen * 0.72)
+    };
+    const TAIL_BASE = {
+      x: HIP.x - Math.cos(torsoAngle) * 26,
+      y: HIP.y - Math.sin(torsoAngle) * 26 + 4
+    };
+
+    // Neck S-curve & Head (drops forward/low into aero position as wind increases)
+    const neckBase = {
+      x: CHEST.x - 4,
+      y: CHEST.y - 4
+    };
+    const headBob = Math.sin(state.crankAngle * 2 + 0.7) * (1.2 + state.tuck * 0.8);
+    const HEAD = {
+      x: neckBase.x + lerp(36, 76, state.tuck),
+      y: neckBase.y + lerp(-62, -16, state.tuck) + headBob
+    };
+    const neckC1 = {
+      x: neckBase.x + lerp(32, 34, state.tuck),
+      y: neckBase.y + lerp(-12, -2, state.tuck)
+    };
+    const neckC2 = {
+      x: HEAD.x - lerp(28, 30, state.tuck),
+      y: HEAD.y + lerp(28, 8, state.tuck)
+    };
+
+    // Two-Bone IK for both legs (bendDir = -1 bends knee forward/+x in Canvas 2D)
+    const ankleOffsetY = -5;
+    const legNear = solveTwoBoneIK(
+      HIP.x + 2, HIP.y + 4,
+      pedalNear.x, pedalNear.y + ankleOffsetY,
+      BASE_GEO.LEG_L1, BASE_GEO.LEG_L2,
+      -1
+    );
+    const legFar = solveTwoBoneIK(
+      HIP.x - 4, HIP.y + 2,
+      pedalFar.x, pedalFar.y + ankleOffsetY,
+      BASE_GEO.LEG_L1, BASE_GEO.LEG_L2,
+      -1
+    );
+
+    // Two-Bone IK for wings gripping the handlebars (bendDir = +1 bends elbow down/back)
+    const wingNear = solveTwoBoneIK(
+      SHOULDER.x, SHOULDER.y + 3,
+      GRIP.x, GRIP.y,
+      BASE_GEO.WING_L1, BASE_GEO.WING_L2,
+      +1
+    );
+    const wingFar = solveTwoBoneIK(
+      SHOULDER.x + 6, SHOULDER.y - 4,
+      GRIP.x + 5, GRIP.y - 4,
+      BASE_GEO.WING_L1, BASE_GEO.WING_L2,
+      +1
+    );
+
+    // Beak & Pouch geometry
+    const beakAngle = lerp(0.08, -0.02, state.tuck);
+    const beakLen = 84;
+    const pouchDrop = 20 + state.fishCount * 7.6 + (state.fishCount > 0 ? fishStates[0].sloshY * 0.45 : 0);
+
+    // Update interactive hit targets
+    hitTargets.pelicanCenter = { x: (HIP.x + CHEST.x) * 0.5, y: (HIP.y + CHEST.y) * 0.5 };
+    hitTargets.head = { x: HEAD.x + 24, y: HEAD.y + 12 };
+    hitTargets.grip = { x: GRIP.x, y: GRIP.y };
+
+    return {
+      RA, FA, BB, ST, SAD, HTB, HTT, STEM, GRIP,
+      pedalNear, pedalFar,
+      HIP, CHEST, SHOULDER, TAIL_BASE, torsoAngle,
+      neckBase, neckC1, neckC2, HEAD,
+      legNear, legFar, wingNear, wingFar,
+      beakAngle, beakLen, pouchDrop
+    };
+  }
+
+  // =========================================================================
+  // 8. WIND TUNNEL FLUID DYNAMICS (STREAMLINES + WAKE TURBULENCE)
+  // =========================================================================
+  function getAeroObstacles(rig) {
+    const pouchCenterX = rig.HEAD.x + 36;
+    const pouchCenterY = rig.HEAD.y + 14 + rig.pouchDrop * 0.48;
+    const pouchRx = 34 + state.fishCount * 2.2;
+    const pouchRy = 14 + rig.pouchDrop * 0.56;
+
+    return [
+      // Head & Beak wedge
+      { x: rig.HEAD.x + 24, y: rig.HEAD.y - 2, rx: 56, ry: 22 },
+      // Bloated fish pouch
+      { x: pouchCenterX, y: pouchCenterY, rx: pouchRx, ry: pouchRy },
+      // Pelican torso
+      { x: (rig.HIP.x + rig.CHEST.x) * 0.5, y: (rig.HIP.y + rig.CHEST.y) * 0.5, rx: 64, ry: lerp(42, 30, state.tuck) },
+      // Front wheel & fork
+      { x: rig.FA.x, y: rig.FA.y, rx: 52, ry: 52 },
+      // Rear wheel
+      { x: rig.RA.x, y: rig.RA.y, rx: 52, ry: 52 }
+    ];
+  }
+
+  function computeFlowDeflection(x, y, obstacles, flowPhase) {
+    let dy = 0;
+    let speedBoost = 1;
+    let wakeIntensity = 0;
+
+    for (let i = 0; i < obstacles.length; i++) {
+      const ob = obstacles[i];
+      const dx = x - ob.x;
+      const dyo = y - ob.y;
+      const nx = dx / (ob.rx * 1.25);
+      const ny = dyo / (ob.ry * 1.45);
+      const r2 = nx * nx + ny * ny;
+
+      if (r2 < 6.5) {
+        // Potential-flow style smooth bypass around obstacle surface
+        const influence = Math.exp(-0.55 * r2);
+        const dir = dyo >= 0 ? 1 : -1;
+        // Soften stagnation line jump using tanh
+        const smoothDir = Math.tanh(dyo / (ob.ry * 0.35));
+        const pushSign = Math.abs(smoothDir) < 0.08 ? dir : smoothDir;
+        dy += pushSign * ob.ry * 0.88 * influence;
+        speedBoost += 0.35 * influence;
+      }
+
+      // Downstream Kármán vortex wake behind body (wind flows right -> left, so wake is x < ob.x)
+      if (dx < -ob.rx * 0.2 && Math.abs(dyo) < ob.ry * 1.55) {
+        const behind = (-dx - ob.rx * 0.2) / 260;
+        const latEnv = Math.exp(-(dyo * dyo) / (2 * ob.ry * ob.ry * 0.72));
+        const streamEnv = Math.exp(-behind * 1.15) * Math.min(1, behind * 5);
+        wakeIntensity += latEnv * streamEnv;
+      }
+    }
+
+    if (wakeIntensity > 0.01) {
+      const amp = (5 + state.airSpeedMs * 0.38) * (0.65 + state.cda * 1.1) * Math.min(1.4, wakeIntensity);
+      const freq = 0.052 + state.airSpeedMs * 0.0008;
+      dy += Math.sin(x * freq + flowPhase * 1.65 + y * 0.04) * amp;
+    }
+
+    return { y: y + dy, speedBoost, wakeIntensity };
+  }
+
+  function drawStreamlines(rig, theme, halfW) {
+    const obstacles = getAeroObstacles(rig);
+    const flowSpeed = Math.max(1.2, state.airSpeedMs * 0.42);
+    const flowPhase = state.time * flowSpeed * 2.4;
+
+    const lanes = 17;
+    const yMin = -325;
+    const yMax = -8;
+    const xStart = halfW + 60;
+    const xEnd = -halfW - 60;
+    const stepX = 16;
+
+    ctx.save();
+    for (let i = 0; i < lanes; i++) {
+      const baseY = lerp(yMin, yMax, i / (lanes - 1));
+      const pts = [];
+      let maxWake = 0;
+
+      for (let x = xStart; x >= xEnd; x -= stepX) {
+        const res = computeFlowDeflection(x, baseY, obstacles, flowPhase + i * 0.4);
+        // Prevent streamlines from penetrating below the road surface (y = 0)
+        const clampedY = Math.min(-3, res.y);
+        pts.push({ x, y: clampedY, wake: res.wakeIntensity, boost: res.speedBoost });
+        if (res.wakeIntensity > maxWake) maxWake = res.wakeIntensity;
+      }
+
+      // Base continuous streamline ribbon
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let k = 1; k < pts.length; k++) {
+        ctx.lineTo(pts[k].x, pts[k].y);
+      }
+      ctx.strokeStyle = theme.streamline;
+      ctx.lineWidth = 1.05;
+      ctx.stroke();
+
+      // Animated high-speed smoke/airstream pulses along each streamline
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let k = 1; k < pts.length; k++) {
+        ctx.lineTo(pts[k].x, pts[k].y);
+      }
+      const dashLen = 22 + state.airSpeedMs * 1.1;
+      const gapLen = 85;
+      ctx.setLineDash([dashLen, gapLen]);
+      ctx.lineDashOffset = -(state.time * Math.max(45, state.airSpeedMs * 22) + i * 37);
+      ctx.strokeStyle = maxWake > 0.35 && state.airSpeedMs > 18 ? theme.wake : theme.streamPulse;
+      ctx.lineWidth = 1.6;
+      ctx.globalAlpha = clamp(0.24 + state.airSpeedMs / 55, 0.24, 0.82);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Fast wind-tunnel micro-tracers
+    ctx.lineWidth = 1.1;
+    for (let i = 0; i < windTracers.length; i++) {
+      const tr = windTracers[i];
+      if (tr.x > xStart || tr.x < xEnd) continue;
+      const p1 = computeFlowDeflection(tr.x, tr.y, obstacles, flowPhase);
+      const p2 = computeFlowDeflection(tr.x + tr.len * (0.6 + state.airSpeedMs * 0.04), tr.y, obstacles, flowPhase);
+      if (p1.y > -2 || p2.y > -2) continue;
+      ctx.beginPath();
+      ctx.moveTo(tr.x, p1.y);
+      ctx.lineTo(tr.x + tr.len * (0.6 + state.airSpeedMs * 0.04), p2.y);
+      ctx.strokeStyle = theme.streamPulse;
+      ctx.globalAlpha = tr.alpha * clamp(0.2 + state.airSpeedMs / 40, 0.2, 0.85);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 9. BICYCLE MECHANICAL DRAWING (WHEELS, ANIMATED CHAIN, HELICAL SPRING)
+  // =========================================================================
+  function drawWheel(cx, cy, radius, angle, theme) {
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    // Outer tire
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fillStyle = theme.tireFill;
+    ctx.fill();
+    ctx.lineWidth = 6.5;
+    ctx.strokeStyle = theme.tireStroke;
+    ctx.stroke();
+
+    // Inner rim
+    ctx.beginPath();
+    ctx.arc(0, 0, radius - 6.5, 0, Math.PI * 2);
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = theme.frameStroke;
+    ctx.stroke();
+
+    // Tire tread blocks & valve marker (strictly rotating with wheel angle)
+    ctx.save();
+    ctx.rotate(angle);
+
+    // Tread ticks around outer circumference
+    ctx.strokeStyle = theme.bgTop;
+    ctx.lineWidth = 2.0;
+    const treads = 24;
+    for (let i = 0; i < treads; i++) {
+      const a = (i / treads) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * (radius - 2.6), Math.sin(a) * (radius - 2.6));
+      ctx.lineTo(Math.cos(a) * (radius + 3.2), Math.sin(a) * (radius + 3.2));
+      ctx.stroke();
+    }
+
+    // 16 crossed radial spokes
+    ctx.strokeStyle = theme.spoke;
+    ctx.lineWidth = 1.05;
+    const spokes = 16;
+    for (let i = 0; i < spokes; i++) {
+      const a = (i / spokes) * Math.PI * 2;
+      const a2 = a + (i % 2 === 0 ? 0.22 : -0.22);
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 7, Math.sin(a) * 7);
+      ctx.lineTo(Math.cos(a2) * (radius - 7), Math.sin(a2) * (radius - 7));
+      ctx.stroke();
+    }
+
+    // Brake rotor
+    ctx.beginPath();
+    ctx.arc(0, 0, 15, 0, Math.PI * 2);
+    ctx.strokeStyle = theme.frameStroke;
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([4, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Valve stem marker
+    ctx.beginPath();
+    ctx.moveTo(radius - 7, 0);
+    ctx.lineTo(radius - 15, 0);
+    ctx.strokeStyle = theme.spring;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Center hub
+    ctx.beginPath();
+    ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+    ctx.fillStyle = theme.frameStroke;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = theme.bgTop;
+    ctx.fill();
+
+    ctx.restore();
+
+    // Da Vinci compass proportion arc accent
+    if (state.theme === 'davinci') {
+      ctx.beginPath();
+      ctx.arc(0, 0, radius + 9, -0.6, 0.8);
+      ctx.strokeStyle = 'rgba(143, 42, 29, 0.24)';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function drawGearSprocket(cx, cy, r, teeth, angle, theme) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+
+    // Gear teeth silhouette
+    ctx.beginPath();
+    const steps = teeth * 2;
+    for (let i = 0; i <= steps; i++) {
+      const a = (i / steps) * Math.PI * 2;
+      const rad = i % 2 === 0 ? r + 2.2 : r - 1.2;
+      const px = Math.cos(a) * rad;
+      const py = Math.sin(a) * rad;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = theme.frameFill;
+    ctx.fill();
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = theme.frameStroke;
+    ctx.stroke();
+
+    // Spider arms inside chainring
+    if (r > 13) {
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.68, 0, Math.PI * 2);
+      ctx.strokeStyle = theme.spoke;
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * 5, Math.sin(a) * 5);
+        ctx.lineTo(Math.cos(a) * (r * 0.82), Math.sin(a) * (r * 0.82));
+        ctx.strokeStyle = theme.frameStroke;
+        ctx.lineWidth = 2.0;
+        ctx.stroke();
+      }
+    }
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
+    ctx.fillStyle = theme.frameStroke;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /**
+   * Computes exact external tangents & draws genuinely animated discrete chain links
+   * travelling continuously around the rear cassette and front chainring.
+   */
+  function drawAnimatedChain(rearCenter, frontCenter, rRear, rFront, theme) {
+    const dx = rearCenter.x - frontCenter.x;
+    const dy = rearCenter.y - frontCenter.y;
+    const D = Math.hypot(dx, dy);
+    if (D <= Math.abs(rFront - rRear) + 2) return;
+
+    const baseAng = Math.atan2(dy, dx); // angle from front -> rear (~PI)
+    const phi = Math.acos(clamp((rFront - rRear) / D, -1, 1));
+
+    // Normal angles pointing outward from centers to tangent lines
+    // Because baseAng ~ PI, baseAng + phi is TOP (-y) and baseAng - phi is BOTTOM (+y)
+    const angTop = baseAng + phi;
+    const angBot = baseAng - phi;
+
+    const F_top = { x: frontCenter.x + Math.cos(angTop) * rFront, y: frontCenter.y + Math.sin(angTop) * rFront };
+    const R_top = { x: rearCenter.x + Math.cos(angTop) * rRear, y: rearCenter.y + Math.sin(angTop) * rRear };
+    const F_bot = { x: frontCenter.x + Math.cos(angBot) * rFront, y: frontCenter.y + Math.sin(angBot) * rFront };
+    const R_bot = { x: rearCenter.x + Math.cos(angBot) * rRear, y: rearCenter.y + Math.sin(angBot) * rRear };
+
+    // Segment lengths along clockwise chain loop:
+    // 1. Top tangent: R_top -> F_top
+    const lenTop = Math.hypot(F_top.x - R_top.x, F_top.y - R_top.y);
+
+    // 2. Front clockwise arc: angTop -> angBot (increasing angle in Canvas 2D)
+    const normAng = (a) => ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const sweepCW = (a1, a2) => {
+      let d = normAng(a2) - normAng(a1);
+      if (d <= 0) d += Math.PI * 2;
+      return d;
+    };
+    const sweepFront = sweepCW(angTop, angBot);
+    const lenFrontArc = sweepFront * rFront;
+
+    // 3. Bottom tangent: F_bot -> R_bot
+    const lenBot = Math.hypot(R_bot.x - F_bot.x, R_bot.y - F_bot.y);
+
+    // 4. Rear clockwise arc: angBot -> angTop
+    const sweepRear = sweepCW(angBot, angTop);
+    const lenRearArc = sweepRear * rRear;
+
+    const totalLen = lenTop + lenFrontArc + lenBot + lenRearArc;
+
+    // Sample position + tangent angle at distance s along closed loop
+    const sampleLoop = (sRaw) => {
+      let s = ((sRaw % totalLen) + totalLen) % totalLen;
+      if (s < lenTop) {
+        const t = s / lenTop;
+        return {
+          x: lerp(R_top.x, F_top.x, t),
+          y: lerp(R_top.y, F_top.y, t),
+          ang: Math.atan2(F_top.y - R_top.y, F_top.x - R_top.x)
+        };
+      }
+      s -= lenTop;
+      if (s < lenFrontArc) {
+        const a = angTop + (s / rFront);
+        return {
+          x: frontCenter.x + Math.cos(a) * rFront,
+          y: frontCenter.y + Math.sin(a) * rFront,
+          ang: a + Math.PI * 0.5
+        };
+      }
+      s -= lenFrontArc;
+      if (s < lenBot) {
+        const t = s / lenBot;
+        return {
+          x: lerp(F_bot.x, R_bot.x, t),
+          y: lerp(F_bot.y, R_bot.y, t),
+          ang: Math.atan2(R_bot.y - F_bot.y, R_bot.x - F_bot.x)
+        };
+      }
+      s -= lenBot;
+      const a = angBot + (s / rRear);
+      return {
+        x: rearCenter.x + Math.cos(a) * rRear,
+        y: rearCenter.y + Math.sin(a) * rRear,
+        ang: a + Math.PI * 0.5
+      };
+    };
+
+    // Subtle chain centerline guide
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(R_top.x, R_top.y);
+    ctx.lineTo(F_top.x, F_top.y);
+    ctx.arc(frontCenter.x, frontCenter.y, rFront, angTop, angTop + sweepFront, false);
+    ctx.lineTo(R_bot.x, R_bot.y);
+    ctx.arc(rearCenter.x, rearCenter.y, rRear, angBot, angBot + sweepRear, false);
+    ctx.strokeStyle = theme.spoke;
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
+
+    // Draw discrete moving chain links + pins
+    const linkPitch = 6.2;
+    const count = Math.max(18, Math.floor(totalLen / linkPitch));
+    const exactPitch = totalLen / count;
+
+    for (let i = 0; i < count; i++) {
+      const s = i * exactPitch + state.chainOffset;
+      const p = sampleLoop(s);
+
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.ang);
+
+      // Outer / inner chain link plate alternating width
+      const h = i % 2 === 0 ? 3.2 : 2.3;
+      ctx.fillStyle = theme.bgTop;
+      ctx.strokeStyle = theme.chain;
+      ctx.lineWidth = 1.15;
+      ctx.beginPath();
+      ctx.roundRect(-exactPitch * 0.44, -h * 0.5, exactPitch * 0.88, h, 1.2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Roller pin
+      ctx.beginPath();
+      ctx.arc(-exactPitch * 0.34, 0, 1.05, 0, Math.PI * 2);
+      ctx.fillStyle = theme.chain;
+      ctx.fill();
+
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function drawTube(p1, p2, width, color, glowColor) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    if (glowColor) {
+      ctx.shadowColor = glowColor;
+      ctx.shadowBlur = 10;
+    }
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+    ctx.lineTo(p2.x, p2.y);
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawSuspensionFork(rig, theme) {
+    const top = rig.HTB;
+    const bot = rig.FA;
+    const dx = bot.x - top.x;
+    const dy = bot.y - top.y;
+    const len = Math.hypot(dx, dy);
+    const ux = dx / len;
+    const uy = dy / len;
+    const nx = -uy;
+    const ny = ux;
+
+    const isXray = state.xray;
+    const forkColor = isXray ? stressToColor(state.frameStress.fork, state.theme === 'davinci') : theme.frameStroke;
+    const glow = isXray ? forkColor : null;
+
+    // Fork crown & upper stanchion tube
+    const stanchionEnd = { x: top.x + ux * (len * 0.56), y: top.y + uy * (len * 0.56) };
+    const lowerStart = { x: bot.x - ux * (len * 0.52), y: bot.y - uy * (len * 0.52) };
+
+    // Lower slider leg (thicker outer casing)
+    drawTube(lowerStart, bot, 7.2, forkColor, glow);
+    // Inner stanchion shaft
+    drawTube(top, stanchionEnd, 4.2, theme.spoke, null);
+
+    // Fork crown cap & dust seal collar
+    ctx.save();
+    ctx.strokeStyle = forkColor;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(top.x - nx * 8, top.y - ny * 8);
+    ctx.lineTo(top.x + nx * 8, top.y + ny * 8);
+    ctx.moveTo(lowerStart.x - nx * 6.5, lowerStart.y - ny * 6.5);
+    ctx.lineTo(lowerStart.x + nx * 6.5, lowerStart.y + ny * 6.5);
+    ctx.stroke();
+
+    // Compressible Helical Spring coiled around upper stanchion between Crown and Lower Seal
+    const springStart = { x: top.x + ux * 5, y: top.y + uy * 5 };
+    const springEnd = { x: lowerStart.x - ux * 3, y: lowerStart.y - uy * 3 };
+    const sDx = springEnd.x - springStart.x;
+    const sDy = springEnd.y - springStart.y;
+    const coils = 8;
+    const coilRadius = 7.2;
+
+    ctx.beginPath();
+    ctx.moveTo(springStart.x, springStart.y);
+    for (let i = 0; i <= coils * 2; i++) {
+      const t = i / (coils * 2);
+      const side = i === 0 || i === coils * 2 ? 0 : (i % 2 === 1 ? 1 : -1);
+      const px = springStart.x + sDx * t + nx * side * coilRadius;
+      const py = springStart.y + sDy * t + ny * side * coilRadius;
+      ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = isXray ? forkColor : theme.spring;
+    ctx.lineWidth = 2.1;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawBikeFrame(rig, theme) {
+    const isXray = state.xray;
+    const isDv = state.theme === 'davinci';
+    const col = (stressKey) => (isXray ? stressToColor(state.frameStress[stressKey], isDv) : theme.frameStroke);
+    const glw = (stressKey) => (isXray ? stressToColor(state.frameStress[stressKey], isDv) : null);
+
+    // Diamond frame tubes
+    drawTube(rig.RA, rig.BB, 4.4, col('chainStay'), glw('chainStay'));   // Chain stays
+    drawTube(rig.RA, rig.ST, 3.6, col('chainStay'), glw('chainStay'));   // Seat stays
+    drawTube(rig.BB, rig.ST, 5.4, col('seatTube'), glw('seatTube'));     // Seat tube
+    drawTube(rig.BB, rig.HTB, 6.0, col('downTube'), glw('downTube'));    // Down tube
+    drawTube(rig.ST, rig.HTT, 4.8, col('topTube'), glw('topTube'));      // Top tube
+    drawTube(rig.HTB, rig.HTT, 6.8, col('fork'), glw('fork'));           // Head tube
+
+    // Seat post & ergonomic saddle
+    drawTube(rig.ST, rig.SAD, 3.4, theme.frameStroke, null);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(rig.SAD.x - 20, rig.SAD.y - 2);
+    ctx.quadraticCurveTo(rig.SAD.x, rig.SAD.y + 5, rig.SAD.x + 19, rig.SAD.y - 1);
+    ctx.quadraticCurveTo(rig.SAD.x + 2, rig.SAD.y - 8, rig.SAD.x - 20, rig.SAD.y - 2);
+    ctx.fillStyle = theme.frameStroke;
+    ctx.fill();
+    ctx.restore();
+
+    // Stem & Aero Bullhorn Handlebars + Interactive Brass Bell
+    drawTube(rig.HTT, rig.STEM, 4.2, theme.frameStroke, null);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(rig.STEM.x, rig.STEM.y);
+    ctx.lineTo(rig.GRIP.x - 8, rig.GRIP.y + 4);
+    ctx.quadraticCurveTo(rig.GRIP.x + 6, rig.GRIP.y + 2, rig.GRIP.x + 8, rig.GRIP.y - 9);
+    ctx.strokeStyle = theme.frameStroke;
+    ctx.lineWidth = 4.2;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Little bicycle bell mounted near stem
+    const bellShake = Math.sin(state.time * 55) * state.bellRingAnim * 2.2;
+    ctx.beginPath();
+    ctx.arc(rig.STEM.x + 10 + bellShake, rig.STEM.y - 4, 5.2, Math.PI, 0);
+    ctx.fillStyle = theme.spring;
+    ctx.fill();
+    ctx.strokeStyle = theme.frameStroke;
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    ctx.restore();
+
+    // Front Suspension Fork
+    drawSuspensionFork(rig, theme);
+
+    // FEA Stress value labels in X-Ray mode
+    if (isXray) {
+      ctx.save();
+      ctx.font = `700 9.5px ${theme.font}`;
+      const mpaDown = Math.round(28 + state.frameStress.downTube * 215);
+      const mpaChain = Math.round(20 + state.frameStress.chainStay * 240);
+      ctx.fillStyle = col('downTube');
+      ctx.fillText(`σ=${mpaDown}MPa`, (rig.BB.x + rig.HTB.x) * 0.5 - 12, (rig.BB.y + rig.HTB.y) * 0.5 + 14);
+      ctx.fillStyle = col('chainStay');
+      ctx.fillText(`σ=${mpaChain}MPa`, (rig.RA.x + rig.BB.x) * 0.5 - 16, (rig.RA.y + rig.BB.y) * 0.5 + 15);
+      ctx.restore();
+    }
+  }
+
+  function drawCrankAndPedal(bb, pedal, isNear, theme) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(bb.x, bb.y);
+    ctx.lineTo(pedal.x, pedal.y);
+    ctx.strokeStyle = isNear ? theme.frameStroke : theme.spoke;
+    ctx.lineWidth = isNear ? 4.8 : 3.6;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Pedal platform (stays horizontal)
+    ctx.beginPath();
+    ctx.moveTo(pedal.x - 10, pedal.y);
+    ctx.lineTo(pedal.x + 12, pedal.y);
+    ctx.strokeStyle = isNear ? theme.spring : theme.spoke;
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(pedal.x, pedal.y, 2.8, 0, Math.PI * 2);
+    ctx.fillStyle = theme.frameStroke;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 10. PELICAN ANATOMY, IK LIMBS, POUCH FISH & X-RAY SKELETON
+  // =========================================================================
+  function drawPelicanLeg(ik, pedal, crankPhase, isNear, theme) {
+    ctx.save();
+    const alpha = isNear ? 1.0 : 0.62;
+    ctx.globalAlpha = alpha;
+
+    if (!state.xray) {
+      // Feathered thigh / upper leg
+      ctx.beginPath();
+      ctx.moveTo(ik.hx, ik.hy);
+      ctx.lineTo(ik.jx, ik.jy);
+      ctx.strokeStyle = isNear ? theme.pelicanBody : theme.pelicanShade;
+      ctx.lineWidth = 13;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.strokeStyle = theme.pelicanStroke;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // Scaled avian lower leg (tarsometatarsus)
+      ctx.beginPath();
+      ctx.moveTo(ik.jx, ik.jy);
+      ctx.lineTo(ik.ex, ik.ey);
+      ctx.strokeStyle = theme.legFill;
+      ctx.lineWidth = 6.2;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.strokeStyle = theme.pelicanStroke;
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+
+      // Webbed pelican foot firmly planted on the pedal
+      const footPitch = -0.06 + Math.sin(crankPhase) * 0.14;
+      ctx.save();
+      ctx.translate(pedal.x, pedal.y - 1);
+      ctx.rotate(footPitch);
+      ctx.beginPath();
+      ctx.moveTo(-7, -3);
+      ctx.lineTo(14, -4);
+      ctx.quadraticCurveTo(18, 0, 14, 3);
+      ctx.lineTo(-9, 3);
+      ctx.closePath();
+      ctx.fillStyle = theme.legFill;
+      ctx.fill();
+      ctx.strokeStyle = theme.pelicanStroke;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      // Webbing lines
+      ctx.beginPath();
+      ctx.moveTo(-2, -1); ctx.lineTo(13, -1);
+      ctx.moveTo(-2, 1); ctx.lineTo(12, 2);
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      // X-RAY MODE: Translucent flesh envelope + precision articulated IK bone linkages
+      ctx.beginPath();
+      ctx.moveTo(ik.hx, ik.hy);
+      ctx.lineTo(ik.jx, ik.jy);
+      ctx.lineTo(ik.ex, ik.ey);
+      ctx.strokeStyle = theme.xrayShell;
+      ctx.lineWidth = 12;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+
+      // Bone linkage rods
+      ctx.save();
+      ctx.shadowColor = theme.xrayBoneGlow;
+      ctx.shadowBlur = 7;
+      ctx.strokeStyle = theme.xrayBone;
+      ctx.lineWidth = isNear ? 3.2 : 2.2;
+      ctx.beginPath();
+      ctx.moveTo(ik.hx, ik.hy);
+      ctx.lineTo(ik.jx, ik.jy);
+      ctx.lineTo(ik.ex, ik.ey);
+      ctx.lineTo(pedal.x + 12, pedal.y);
+      ctx.stroke();
+
+      // Mechanical IK Joint Pivots (Hip, Knee, Ankle)
+      [[ik.hx, ik.hy, 4.2], [ik.jx, ik.jy, 4.0], [ik.ex, ik.ey, 3.4]].forEach(([x, y, r]) => {
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fillStyle = theme.bgTop;
+        ctx.fill();
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = theme.xrayBone;
+        ctx.stroke();
+      });
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function drawPelicanWing(ik, isNear, theme) {
+    ctx.save();
+    ctx.globalAlpha = isNear ? 1.0 : 0.55;
+
+    const flutter = Math.sin(state.time * (14 + state.airSpeedMs * 1.1)) * (0.6 + state.airSpeedMs * 0.06);
+
+    if (!state.xray) {
+      // Feathered wing silhouette hugging the IK arm
+      ctx.beginPath();
+      ctx.moveTo(ik.hx, ik.hy - 8);
+      ctx.quadraticCurveTo(ik.jx + 4, ik.jy - 10, ik.ex, ik.ey - 4);
+      ctx.lineTo(ik.ex + 4, ik.ey + 5);
+      // Trailing primary flight feathers streaming slightly behind elbow
+      ctx.quadraticCurveTo(ik.jx - 10, ik.jy + 22 + flutter, ik.hx - 14, ik.hy + 12);
+      ctx.closePath();
+      ctx.fillStyle = isNear ? theme.pelicanBody : theme.pelicanShade;
+      ctx.fill();
+      ctx.strokeStyle = theme.pelicanStroke;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // Feather vane details
+      ctx.beginPath();
+      ctx.moveTo(ik.jx - 2, ik.jy + 4);
+      ctx.lineTo(ik.hx - 8, ik.hy + 10 + flutter * 0.5);
+      ctx.moveTo(ik.jx + 6, ik.jy + 6);
+      ctx.lineTo(ik.jx - 12, ik.jy + 14 + flutter);
+      ctx.strokeStyle = theme.pelicanStroke;
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+
+      // Wingtip feathers gripping handlebar
+      ctx.beginPath();
+      ctx.arc(ik.ex, ik.ey, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = theme.pelicanBody;
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // X-Ray Wing Bones (Humerus -> Radius/Ulna -> Carpometacarpus)
+      ctx.shadowColor = theme.xrayBoneGlow;
+      ctx.shadowBlur = 6;
+      ctx.strokeStyle = theme.xrayBone;
+      ctx.lineWidth = isNear ? 2.6 : 1.8;
+      ctx.beginPath();
+      ctx.moveTo(ik.hx, ik.hy);
+      ctx.lineTo(ik.jx, ik.jy);
+      ctx.lineTo(ik.ex, ik.ey);
+      ctx.stroke();
+
+      // Parallel ulna bone
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(ik.jx - 2, ik.jy + 4);
+      ctx.lineTo(ik.ex - 2, ik.ey + 3);
+      ctx.stroke();
+
+      [[ik.hx, ik.hy], [ik.jx, ik.jy], [ik.ex, ik.ey]].forEach(([x, y]) => {
+        ctx.beginPath();
+        ctx.arc(x, y, 3.0, 0, Math.PI * 2);
+        ctx.fillStyle = theme.bgTop;
+        ctx.fill();
+        ctx.stroke();
+      });
+    }
+    ctx.restore();
+  }
+
+  function drawFishInsidePouch(rig, theme) {
+    if (state.fishCount <= 0) return;
+    ctx.save();
+    ctx.translate(rig.HEAD.x, rig.HEAD.y);
+    ctx.rotate(rig.beakAngle);
+
+    const drop = rig.pouchDrop;
+    const count = state.fishCount;
+
+    for (let i = 0; i < count; i++) {
+      const f = fishStates[i];
+      // Pack fish organically inside the hanging pouch volume
+      const row = Math.floor(i / 3);
+      const col = i % 3;
+      const fx = 16 + col * 18 + (row % 2) * 7 + Math.sin(f.seed * 3) * 3;
+      const fy = 16 + row * 12 + (drop - 24) * 0.36 + f.sloshY * 0.65;
+      const rot = Math.sin(f.wigglePhase) * 0.14 + (col - 1) * 0.12;
+      const sc = f.scale;
+
+      ctx.save();
+      ctx.translate(fx, fy);
+      ctx.rotate(rot);
+      ctx.scale(sc, sc);
+
+      if (!state.xray) {
+        // Semi-visible fish silhouette inside translucent gular pouch
+        ctx.globalAlpha = 0.72;
+        ctx.beginPath();
+        ctx.moveTo(11, 0);
+        ctx.quadraticCurveTo(3, -6.5, -8, -1.5);
+        ctx.lineTo(-14, -5.5);
+        ctx.lineTo(-12, 0);
+        ctx.lineTo(-14, 5.5);
+        ctx.lineTo(-8, 1.5);
+        ctx.quadraticCurveTo(3, 6.5, 11, 0);
+        ctx.closePath();
+        ctx.fillStyle = theme.fishFill;
+        ctx.fill();
+        ctx.strokeStyle = theme.fishStroke;
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(6, -1.2, 1.1, 0, Math.PI * 2);
+        ctx.fillStyle = theme.bgTop;
+        ctx.fill();
+      } else {
+        // X-Ray glowing fish silhouette + miniature fish spine & ribs
+        ctx.shadowColor = theme.xrayFish;
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.moveTo(11, 0);
+        ctx.quadraticCurveTo(3, -6.5, -8, -1.5);
+        ctx.lineTo(-14, -5.5);
+        ctx.lineTo(-12, 0);
+        ctx.lineTo(-14, 5.5);
+        ctx.lineTo(-8, 1.5);
+        ctx.quadraticCurveTo(3, 6.5, 11, 0);
+        ctx.closePath();
+        ctx.fillStyle = state.theme === 'blueprint' ? 'rgba(112, 255, 234, 0.22)' : 'rgba(143, 42, 29, 0.2)';
+        ctx.fill();
+        ctx.strokeStyle = theme.xrayFish;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        // Fish backbone + ribs
+        ctx.beginPath();
+        ctx.moveTo(8, 0);
+        ctx.lineTo(-11, 0);
+        for (let r = -5; r <= 4; r += 3) {
+          ctx.moveTo(r, -3.2);
+          ctx.lineTo(r - 1, 3.2);
+        }
+        ctx.strokeStyle = theme.xrayBone;
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function drawPelicanBodyAndHead(rig, theme) {
+    const airFactor = clamp(state.airSpeedMs / 30, 0, 1.4);
+    const flutterFreq = 18 + state.airSpeedMs * 1.4;
+    const flutterAmp = 2.5 + airFactor * 9.5;
+
+    ctx.save();
+
+    // 1. TAIL FEATHERS (high-frequency wind flutter)
+    ctx.save();
+    ctx.translate(rig.TAIL_BASE.x, rig.TAIL_BASE.y);
+    ctx.rotate(rig.torsoAngle);
+    for (let i = 0; i < 4; i++) {
+      const fOff = Math.sin(state.time * flutterFreq + i * 1.15) * flutterAmp;
+      const spread = (i - 1.5) * 6;
+      ctx.beginPath();
+      ctx.moveTo(0, spread * 0.4);
+      ctx.quadraticCurveTo(-18, spread + fOff * 0.5, -36 - i * 3, spread * 1.2 + fOff);
+      ctx.strokeStyle = state.xray ? theme.xrayShell : theme.pelicanStroke;
+      ctx.lineWidth = state.xray ? 3 : 4.2;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 2. PELICAN TORSO
+    ctx.save();
+    const midX = (rig.HIP.x + rig.CHEST.x) * 0.5;
+    const midY = (rig.HIP.y + rig.CHEST.y) * 0.5;
+    ctx.translate(midX, midY);
+    ctx.rotate(rig.torsoAngle);
+
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 54, 29, 0, 0, Math.PI * 2);
+    if (!state.xray) {
+      ctx.fillStyle = theme.pelicanBody;
+      ctx.fill();
+      ctx.strokeStyle = theme.pelicanStroke;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      // Subtle belly contour shading
+      ctx.beginPath();
+      ctx.ellipse(2, 10, 44, 15, 0, 0, Math.PI);
+      ctx.fillStyle = theme.pelicanShade;
+      ctx.fill();
+    } else {
+      // Translucent X-Ray body shell
+      ctx.fillStyle = theme.xrayShell;
+      ctx.fill();
+      ctx.strokeStyle = theme.pelicanStroke;
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Avian Spine, Ribcage, Pelvis & Keeled Sternum (Breastbone)
+      ctx.shadowColor = theme.xrayBoneGlow;
+      ctx.shadowBlur = 7;
+      ctx.strokeStyle = theme.xrayBone;
+      ctx.lineWidth = 2.6;
+      // Thoracic spine
+      ctx.beginPath();
+      ctx.moveTo(-42, -8);
+      ctx.quadraticCurveTo(0, -14, 42, -6);
+      ctx.stroke();
+
+      // Keeled sternum (classic avian aero breastbone)
+      ctx.beginPath();
+      ctx.moveTo(34, -2);
+      ctx.quadraticCurveTo(18, 22, -16, 15);
+      ctx.lineTo(-10, 6);
+      ctx.strokeStyle = theme.xrayBone;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      // 6 curved ribs
+      ctx.lineWidth = 1.45;
+      for (let r = -22; r <= 24; r += 9) {
+        ctx.beginPath();
+        ctx.moveTo(r, -11);
+        ctx.quadraticCurveTo(r + 6, 4, r - 2, 14);
+        ctx.stroke();
+      }
+
+      // Pelvis & Pygostyle tailbone
+      ctx.beginPath();
+      ctx.ellipse(-30, -2, 14, 7, 0.2, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 3. LONG S-CURVE NECK
+    ctx.save();
+    if (!state.xray) {
+      ctx.beginPath();
+      ctx.moveTo(rig.neckBase.x, rig.neckBase.y);
+      ctx.bezierCurveTo(rig.neckC1.x, rig.neckC1.y, rig.neckC2.x, rig.neckC2.y, rig.HEAD.x, rig.HEAD.y);
+      ctx.strokeStyle = theme.pelicanStroke;
+      ctx.lineWidth = 23;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      ctx.strokeStyle = theme.pelicanBody;
+      ctx.lineWidth = 19.5;
+      ctx.stroke();
+    } else {
+      // Translucent neck outline
+      ctx.beginPath();
+      ctx.moveTo(rig.neckBase.x, rig.neckBase.y);
+      ctx.bezierCurveTo(rig.neckC1.x, rig.neckC1.y, rig.neckC2.x, rig.neckC2.y, rig.HEAD.x, rig.HEAD.y);
+      ctx.strokeStyle = theme.xrayShell;
+      ctx.lineWidth = 20;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // 10 Articulated Cervical Vertebrae along the S-curve Bezier
+      ctx.shadowColor = theme.xrayBoneGlow;
+      ctx.shadowBlur = 6;
+      const verts = 10;
+      for (let i = 0; i <= verts; i++) {
+        const t = i / verts;
+        const p = cubicBezierPoint(rig.neckBase, rig.neckC1, rig.neckC2, rig.HEAD, t);
+        const pNext = cubicBezierPoint(rig.neckBase, rig.neckC1, rig.neckC2, rig.HEAD, Math.min(1, t + 0.05));
+        const ang = Math.atan2(pNext.y - p.y, pNext.x - p.x);
+
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(ang);
+        ctx.fillStyle = theme.bgTop;
+        ctx.strokeStyle = theme.xrayBone;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.roundRect(-3.8, -4.2, 7.6, 8.4, 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+
+    // 4. HEAD, FLUTTERING CREST FEATHERS, BEAK & EXPANDABLE GULAR POUCH
+    ctx.save();
+    ctx.translate(rig.HEAD.x, rig.HEAD.y);
+    ctx.rotate(rig.beakAngle);
+
+    // Crest feathers on back of head fluttering violently with wind speed
+    for (let i = 0; i < 4; i++) {
+      const fWave = Math.sin(state.time * (flutterFreq + 6) + i * 0.9) * (flutterAmp * 0.75);
+      const y0 = -10 + i * 3.5;
+      ctx.beginPath();
+      ctx.moveTo(-10, y0);
+      ctx.quadraticCurveTo(-22, y0 - 4 + fWave * 0.5, -30 - airFactor * 10 - i * 2, y0 - 2 + fWave);
+      ctx.strokeStyle = state.xray ? theme.xrayBone : theme.pelicanStroke;
+      ctx.lineWidth = state.xray ? 1.1 : 2.1;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+
+    // Gular Pouch (expands & droops dynamically with fishCount 0..10)
+    const jawAngle = state.beakOpen * 0.24;
+    const drop = rig.pouchDrop;
+    const pouchEnd = rig.beakLen - 6;
+
+    ctx.beginPath();
+    ctx.moveTo(4, 4);
+    ctx.bezierCurveTo(
+      14, 16 + drop * 1.12,
+      pouchEnd - 10, 14 + drop * 0.95,
+      pouchEnd, 4 + jawAngle * 22
+    );
+    ctx.lineTo(6, 2 + jawAngle * 6);
+    ctx.closePath();
+    ctx.fillStyle = state.xray ? theme.xrayShell : theme.pouchFill;
+    ctx.fill();
+    ctx.strokeStyle = state.xray ? theme.pouchStroke : theme.pouchStroke;
+    ctx.lineWidth = 1.7;
+    ctx.stroke();
+
+    // Subtle membrane folds on pouch
+    if (!state.xray) {
+      ctx.beginPath();
+      ctx.moveTo(14, 8);
+      ctx.quadraticCurveTo(34, 10 + drop * 0.65, pouchEnd - 12, 6 + jawAngle * 14);
+      ctx.strokeStyle = 'rgba(255, 220, 160, 0.35)';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+    }
+
+    ctx.restore();
+
+    // Draw the jostling fish inside the pouch
+    drawFishInsidePouch(rig, theme);
+
+    // Upper Beak & Cranium drawn on top of pouch rim
+    ctx.save();
+    ctx.translate(rig.HEAD.x, rig.HEAD.y);
+    ctx.rotate(rig.beakAngle);
+
+    // Cranium / Head
+    ctx.beginPath();
+    ctx.ellipse(0, -3, 17, 13.5, -0.1, 0, Math.PI * 2);
+    if (!state.xray) {
+      ctx.fillStyle = theme.pelicanBody;
+      ctx.fill();
+      ctx.strokeStyle = theme.pelicanStroke;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = theme.xrayShell;
+      ctx.fill();
+      ctx.strokeStyle = theme.xrayBone;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      // Orbital skull ring
+      ctx.beginPath();
+      ctx.arc(5, -5, 5.2, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Upper Mandible (pivots slightly up when squawking)
+    ctx.save();
+    ctx.rotate(-jawAngle);
+    ctx.beginPath();
+    ctx.moveTo(11, -10);
+    ctx.lineTo(rig.beakLen, -3);
+    // Hooked pelican bill tip (unguis)
+    ctx.quadraticCurveTo(rig.beakLen + 5, -1, rig.beakLen + 1, 5);
+    ctx.lineTo(rig.beakLen - 4, 2);
+    ctx.lineTo(10, 2);
+    ctx.closePath();
+    if (!state.xray) {
+      ctx.fillStyle = theme.beakFill;
+      ctx.fill();
+      ctx.strokeStyle = theme.pelicanStroke;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = theme.xrayShell;
+      ctx.fill();
+      ctx.strokeStyle = theme.xrayBone;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Lower Mandible rim
+    ctx.beginPath();
+    ctx.moveTo(8, 3);
+    ctx.lineTo(pouchEnd, 4 + jawAngle * 22);
+    ctx.strokeStyle = state.xray ? theme.xrayBone : theme.pouchStroke;
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+
+    // Focused aero eye (squints harder in high wind)
+    if (!state.xray) {
+      ctx.beginPath();
+      ctx.arc(5, -5, 3.3, 0, Math.PI * 2);
+      ctx.fillStyle = theme.bgTop;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(6.1, -5.5, 1.1, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+
+      // Determined aero brow line as wind ramps up
+      if (state.tuck > 0.25) {
+        ctx.beginPath();
+        ctx.moveTo(1, -9.5 + state.tuck * 1.8);
+        ctx.lineTo(10, -7.5 + state.tuck * 1.4);
+        ctx.strokeStyle = theme.pelicanStroke;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 11. CG MARKER, 4 FORCE VECTORS & TECHNICAL CALLOUT ANNOTATIONS
+  // =========================================================================
+  function drawCGMarker(cg, theme) {
+    const r = 9.5;
+    ctx.save();
+    ctx.translate(cg.x, cg.y);
+
+    // Classic 4-quadrant aerospace Center of Gravity symbol
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fillStyle = theme.cgB;
+    ctx.fill();
+
+    ctx.fillStyle = theme.cgA;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, r, 0, Math.PI * 0.5);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, r, Math.PI, Math.PI * 1.5);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.strokeStyle = theme.cgA;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Crosshairs
+    ctx.beginPath();
+    ctx.moveTo(-r - 5, 0); ctx.lineTo(r + 5, 0);
+    ctx.moveTo(0, -r - 5); ctx.lineTo(0, r + 5);
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawForceArrow(x, y, dx, dy, color, label, valueText, theme) {
+    const mag = Math.hypot(dx, dy);
+    if (mag < 4) return;
+    const ux = dx / mag;
+    const uy = dy / mag;
+    const endX = x + dx;
+    const endY = y + dy;
+
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(endX - ux * 8, endY - uy * 8);
+    ctx.stroke();
+
+    // Arrowhead
+    const headLen = 10;
+    const headWid = 4.8;
+    ctx.beginPath();
+    ctx.moveTo(endX, endY);
+    ctx.lineTo(endX - ux * headLen - uy * headWid, endY - uy * headLen + ux * headWid);
+    ctx.lineTo(endX - ux * headLen + uy * headWid, endY - uy * headLen - ux * headWid);
+    ctx.closePath();
+    ctx.fill();
+
+    // Label pill at arrow tip
+    ctx.font = `700 10.5px ${theme.font}`;
+    const txt = `${label} ${valueText}`;
+    const tw = ctx.measureText(txt).width;
+    let lx = endX + ux * 10;
+    let ly = endY + uy * 10;
+    if (ux < -0.2) lx -= tw + 6;
+    else if (Math.abs(ux) <= 0.2) lx -= tw * 0.5;
+    if (uy < -0.2) ly -= 6;
+    else if (uy > 0.2) ly += 14;
+    else ly += 4;
+
+    ctx.fillStyle = state.theme === 'blueprint' ? 'rgba(6, 20, 38, 0.78)' : 'rgba(242, 228, 198, 0.85)';
+    ctx.fillRect(lx - 4, ly - 10, tw + 8, 14);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(lx - 4, ly - 10, tw + 8, 14);
+
+    ctx.fillStyle = color;
+    ctx.fillText(txt, lx, ly + 0.5);
+    ctx.restore();
+  }
+
+  function drawForceVectors(cg, theme) {
+    // Logarithmic/sqrt-blended scaling so vectors are readable at both low and extreme forces
+    const scaleForce = (n) => {
+      const s = Math.sign(n);
+      const a = Math.abs(n);
+      if (a < 0.5) return 0;
+      return s * clamp(18 + Math.sqrt(a) * 6.8, 18, 132);
+    };
+
+    // 1. Thrust (forward along road +x)
+    const lenT = scaleForce(state.thrustN);
+    if (lenT > 4) {
+      drawForceArrow(cg.x + 12, cg.y, lenT, 0, theme.vecThrust, 'THRUST', `${state.thrustN.toFixed(0)}N`, theme);
+    }
+
+    // 2. Aero Drag (backward opposing wind -x)
+    const lenD = scaleForce(state.dragN);
+    if (lenD > 4) {
+      drawForceArrow(cg.x - 12, cg.y - 4, -lenD, 0, theme.vecDrag, 'DRAG', `${state.dragN.toFixed(0)}N`, theme);
+    }
+
+    // 3. Slope Gravity Component (along slope: uphill resists -> -x, downhill assists -> +x)
+    const lenG = scaleForce(state.gravityN);
+    if (Math.abs(lenG) > 4) {
+      const gDir = -lenG; // positive gravityN (uphill) pulls backward (-x)
+      drawForceArrow(
+        cg.x, cg.y + 14,
+        gDir, 0,
+        theme.vecGravity,
+        'SLOPE G',
+        `${state.gravityN >= 0 ? '-' : '+'}${Math.abs(state.gravityN).toFixed(0)}N`,
+        theme
+      );
+    }
+
+    // 4. Aero Lift / Downforce (vertical perpendicular to road: positive lift -> -y up, downforce -> +y down)
+    const lenL = scaleForce(state.liftN);
+    if (Math.abs(lenL) > 4) {
+      const isDownforce = state.liftN < 0;
+      drawForceArrow(
+        cg.x, cg.y + (isDownforce ? 12 : -12),
+        0, -lenL,
+        theme.vecLift,
+        isDownforce ? 'DOWNFORCE' : 'LIFT',
+        `${Math.abs(state.liftN).toFixed(1)}N`,
+        theme
+      );
+    }
+  }
+
+  function drawCallout(ax, ay, ex, ey, alignRight, title, detail, theme) {
+    ctx.save();
+    ctx.strokeStyle = theme.calloutLine;
+    ctx.lineWidth = 1.0;
+
+    // Anchor dot
+    ctx.beginPath();
+    ctx.arc(ax, ay, 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = theme.calloutLine;
+    ctx.fill();
+
+    // Angled leader line + horizontal shelf
+    const shelfW = alignRight ? -92 : 92;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(ex, ey);
+    ctx.lineTo(ex + shelfW, ey);
+    ctx.stroke();
+
+    ctx.font = `700 9.5px ${theme.font}`;
+    ctx.fillStyle = theme.calloutText;
+    ctx.textAlign = alignRight ? 'right' : 'left';
+    const tx = alignRight ? ex - 4 : ex + 4;
+    ctx.fillText(title, tx, ey - 4);
+
+    ctx.font = `400 9px ${theme.font}`;
+    ctx.fillStyle = theme.calloutSub;
+    ctx.fillText(detail, tx, ey + 11);
+    ctx.restore();
+  }
+
+  function drawEngineeringCallouts(rig, theme) {
+    // 1. Pouch Payload Callout
+    const pouchAnchorX = rig.HEAD.x + 42;
+    const pouchAnchorY = rig.HEAD.y + 18 + rig.pouchDrop * 0.75;
+    drawCallout(
+      pouchAnchorX, pouchAnchorY,
+      pouchAnchorX + 42, pouchAnchorY - 54,
+      false,
+      'GULAR POUCH',
+      `${state.fishCount} FISH / ${(state.fishCount * 0.85).toFixed(2)}kg`,
+      theme
+    );
+
+    // 2. Front Fork Suspension Travel Callout
+    const forkMidX = (rig.HTB.x + rig.FA.x) * 0.5;
+    const forkMidY = (rig.HTB.y + rig.FA.y) * 0.5;
+    drawCallout(
+      forkMidX + 6, forkMidY,
+      forkMidX + 52, forkMidY - 12,
+      false,
+      'FORK SPRING',
+      `COMP ${state.forkTravelMm.toFixed(1)}mm`,
+      theme
+    );
+
+    // 3. Drivetrain Ratio Callout
+    drawCallout(
+      rig.BB.x - 4, rig.BB.y + 14,
+      rig.BB.x - 58, rig.BB.y + 34,
+      true,
+      'DRIVETRAIN',
+      `${state.frontTeeth}T:${state.rearTeeth}T (${state.gearRatio.toFixed(2)}×)`,
+      theme
+    );
+
+    // 4. Aero Tuck & CdA Callout
+    drawCallout(
+      rig.CHEST.x - 6, rig.CHEST.y - 24,
+      rig.CHEST.x - 62, rig.CHEST.y - 72,
+      true,
+      'AERO POSTURE',
+      `TUCK ${(state.tuck * 100).toFixed(0)}% / CdA ${state.cda.toFixed(2)}`,
+      theme
+    );
+  }
+
+  // =========================================================================
+  // 12. BACKGROUND BLUEPRINT / DA VINCI CANVAS, RULERS & TILTING HORIZON
+  // =========================================================================
+  function drawBackgroundAndRulers(theme, slopeRad) {
+    // Gradient backdrop
+    const grad = ctx.createLinearGradient(0, 0, 0, viewH);
+    grad.addColorStop(0, theme.bgTop);
+    grad.addColorStop(1, theme.bgBottom);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    // Procedural parchment grain overlay in Da Vinci mode
+    if (state.theme === 'davinci' && parchmentPattern) {
+      ctx.fillStyle = parchmentPattern;
+      ctx.fillRect(0, 0, viewW, viewH);
+      // Warm aged vignette
+      const vig = ctx.createRadialGradient(viewW * 0.5, viewH * 0.5, viewW * 0.18, viewW * 0.5, viewH * 0.5, viewW * 0.72);
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, 'rgba(92, 58, 33, 0.24)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, viewW, viewH);
+    }
+
+    // Fine engineering coordinate grid
+    const minorStep = 24;
+    const majorStep = 120;
+    ctx.save();
+    ctx.beginPath();
+    for (let x = 24; x < viewW; x += minorStep) {
+      ctx.moveTo(x, 22);
+      ctx.lineTo(x, viewH);
+    }
+    for (let y = 22; y < viewH; y += minorStep) {
+      ctx.moveTo(24, y);
+      ctx.lineTo(viewW, y);
+    }
+    ctx.strokeStyle = theme.gridMinor;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.beginPath();
+    for (let x = 24; x < viewW; x += majorStep) {
+      ctx.moveTo(x, 22);
+      ctx.lineTo(x, viewH);
+    }
+    for (let y = 22; y < viewH; y += majorStep) {
+      ctx.moveTo(24, y);
+      ctx.lineTo(viewW, y);
+    }
+    ctx.strokeStyle = theme.gridMajor;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+
+    // Tilting Distant Horizon Line & Level Reference (rotates with slope)
+    ctx.save();
+    ctx.translate(viewXform.cx, viewXform.cy - 30 * viewXform.scale);
+
+    // Fixed true-horizontal dotted reference line
+    ctx.beginPath();
+    ctx.setLineDash([4, 6]);
+    ctx.moveTo(-viewW, 0);
+    ctx.lineTo(viewW, 0);
+    ctx.strokeStyle = theme.gridMajor;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Synchronized tilted horizon reference
+    ctx.save();
+    ctx.rotate(-slopeRad);
+    ctx.beginPath();
+    ctx.moveTo(-viewW, -85 * viewXform.scale);
+    ctx.lineTo(viewW, -85 * viewXform.scale);
+    ctx.strokeStyle = theme.horizon;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Subtle distant mountains / wind-tunnel wall louvers moving slowly on horizon
+    const hScroll = (state.roadScroll * 0.15) % 160;
+    ctx.strokeStyle = theme.gridMajor;
+    for (let x = -viewW - 160; x < viewW + 160; x += 160) {
+      const px = x - hScroll;
+      ctx.beginPath();
+      ctx.moveTo(px, -85 * viewXform.scale);
+      ctx.lineTo(px + 28, -94 * viewXform.scale);
+      ctx.lineTo(px + 54, -85 * viewXform.scale);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Slope Protractor / Inclinometer Arc on bottom-right of viewport center
+    const pRad = 140 * viewXform.scale;
+    ctx.beginPath();
+    ctx.arc(0, 0, pRad, -0.5, 0.35);
+    ctx.strokeStyle = theme.gridMajor;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Active slope wedge indicator
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, pRad, 0, -slopeRad, slopeRad > 0);
+    ctx.strokeStyle = theme.calloutLine;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.restore();
+
+    // Da Vinci Manuscript Corner Notes & Vitruvian Geometric Accent
+    if (state.theme === 'davinci') {
+      ctx.save();
+      ctx.font = `italic 12px ${theme.font}`;
+      ctx.fillStyle = 'rgba(74, 44, 22, 0.58)';
+      ctx.fillText('Codex Pelicanus — Studio di Aerodinamica & Meccanica', 38, 44);
+      ctx.font = `italic 10px ${theme.font}`;
+      ctx.fillText('Fig. IV: Equilibrio del Baricentro e Flusso Laminare', 38, 58);
+      ctx.restore();
+    } else {
+      ctx.save();
+      ctx.font = `600 10.5px ${theme.font}`;
+      ctx.fillStyle = theme.rulerText;
+      ctx.fillText('DWG NO. PA-2026-WT // SCALE 1:10 // UNIT: SI (N, W, m/s)', 36, 42);
+      ctx.restore();
+    }
+
+    // Perimeter Precision Rulers (Top & Left)
+    ctx.save();
+    ctx.fillStyle = theme.rulerBg;
+    ctx.fillRect(0, 0, viewW, 22);
+    ctx.fillRect(0, 0, 24, viewH);
+
+    ctx.strokeStyle = theme.rulerLine;
+    ctx.fillStyle = theme.rulerText;
+    ctx.font = `10px ${theme.font}`;
+    ctx.lineWidth = 1;
+
+    ctx.beginPath();
+    ctx.moveTo(24, 22); ctx.lineTo(viewW, 22);
+    ctx.moveTo(24, 22); ctx.lineTo(24, viewH);
+
+    for (let x = 24, idx = 0; x < viewW; x += 24, idx++) {
+      const major = idx % 5 === 0;
+      ctx.moveTo(x, 22);
+      ctx.lineTo(x, major ? 10 : 16);
+      if (major && idx > 0) {
+        ctx.fillText(`${idx * 100}`, x + 3, 13);
+      }
+    }
+    for (let y = 22, idx = 0; y < viewH; y += 24, idx++) {
+      const major = idx % 5 === 0;
+      ctx.moveTo(24, y);
+      ctx.lineTo(major ? 10 : 16, y);
+      if (major && idx > 0) {
+        ctx.save();
+        ctx.translate(11, y + 14);
+        ctx.rotate(-Math.PI * 0.5);
+        ctx.fillText(`${idx * 100}`, 0, 0);
+        ctx.restore();
+      }
+    }
+    ctx.stroke();
+
+    // Bottom-left Live Slope & Wind Tunnel Badge
+    const badgeY = viewH - 16;
+    ctx.fillStyle = theme.calloutText;
+    ctx.font = `700 11px ${theme.font}`;
+    const slopeSign = state.slopeDeg > 0 ? '+' : '';
+    ctx.fillText(
+      `SLOPE ${slopeSign}${state.slopeDeg.toFixed(1)}°  |  HEADWIND ${state.windKmh} km/h  |  X-RAY ${state.xray ? 'ON' : 'OFF'}`,
+      36,
+      badgeY
+    );
+    ctx.restore();
+  }
+
+  function drawRoadTrack(theme, halfW) {
+    ctx.save();
+    // Road deck slab
+    ctx.fillStyle = theme.roadFill;
+    ctx.fillRect(-halfW - 220, 0, (halfW + 220) * 2, 340);
+
+    // Top road surface line
+    ctx.beginPath();
+    ctx.moveTo(-halfW - 220, 0);
+    ctx.lineTo(halfW + 220, 0);
+    ctx.strokeStyle = theme.roadLine;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Scrolling treadmill roller ticks & distance markers
+    const tickSpacing = 48;
+    const offset = state.roadScroll % tickSpacing;
+    ctx.strokeStyle = theme.roadDash;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (let x = -halfW - 180; x <= halfW + 180; x += tickSpacing) {
+      const rx = x - offset;
+      ctx.moveTo(rx, 0);
+      ctx.lineTo(rx - 8, 14);
+      ctx.moveTo(rx + 18, 22);
+      ctx.lineTo(rx + 36, 22);
+    }
+    ctx.stroke();
+
+    // Rear tire contact patch heat glow when overloaded
+    if (state.overload && state.groundSpeedMs > 1.5) {
+      const glow = ctx.createRadialGradient(BASE_GEO.RA.x, 0, 2, BASE_GEO.RA.x, 0, 34);
+      glow.addColorStop(0, 'rgba(255, 90, 40, 0.85)');
+      glow.addColorStop(0.5, 'rgba(255, 140, 50, 0.32)');
+      glow.addColorStop(1, 'rgba(255, 90, 40, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(BASE_GEO.RA.x - 36, -18, 72, 26);
+
+      // Rising heat-shimmer wavy lines at contact patch
+      ctx.strokeStyle = 'rgba(255, 165, 90, 0.55)';
+      ctx.lineWidth = 1.1;
+      for (let i = 0; i < 3; i++) {
+        const bx = BASE_GEO.RA.x - 16 + i * 12;
+        ctx.beginPath();
+        for (let h = 0; h <= 28; h += 4) {
+          const wx = bx + Math.sin(state.time * 24 + h * 0.4 + i) * 3.5;
+          if (h === 0) ctx.moveTo(wx, -h);
+          else ctx.lineTo(wx, -h);
+        }
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawThermalParticles(theme) {
+    // Tire friction smoke
+    for (let i = 0; i < smokeParticles.length; i++) {
+      const p = smokeParticles[i];
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${theme.smoke}, ${p.life * 0.36})`;
+      ctx.fill();
+    }
+    // Hot friction sparks
+    ctx.strokeStyle = theme.spark;
+    ctx.lineWidth = 1.8;
+    for (let i = 0; i < sparkParticles.length; i++) {
+      const p = sparkParticles[i];
+      ctx.globalAlpha = clamp(p.life, 0, 1);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x - p.vx * 0.025, p.y - p.vy * 0.025);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawRipples(theme) {
+    for (let i = 0; i < ripples.length; i++) {
+      const rp = ripples[i];
+      ctx.save();
+      ctx.globalAlpha = clamp(rp.alpha, 0, 1);
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+      ctx.strokeStyle = theme.spring;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      ctx.font = `700 11px ${theme.font}`;
+      ctx.fillStyle = theme.calloutText;
+      ctx.fillText(rp.text, rp.x - 18, rp.y - rp.r * 0.55);
+      ctx.restore();
+    }
+  }
+
+  // =========================================================================
+  // 13. HUD GAUGE & DUAL-CHANNEL OSCILLOSCOPE RENDERING
+  // =========================================================================
+  function drawSpeedometer(theme) {
+    const w = gaugeCanvas.width;
+    const h = gaugeCanvas.height;
+    gctx.clearRect(0, 0, w, h);
+
+    const cx = w * 0.5;
+    const cy = h * 0.72;
+    const r = Math.min(w, h) * 0.44;
+    const startA = Math.PI * 0.82;
+    const endA = Math.PI * 2.18;
+    const span = endA - startA;
+
+    const maxSpeed = 80;
+    const speedFrac = clamp(state.groundSpeedKmh / maxSpeed, 0, 1);
+    const redZoneStart = startA + span * (60 / maxSpeed);
+
+    // Track arc
+    gctx.beginPath();
+    gctx.arc(cx, cy, r, startA, endA);
+    gctx.strokeStyle = theme.gridMajor;
+    gctx.lineWidth = 10;
+    gctx.lineCap = 'butt';
+    gctx.stroke();
+
+    // Redline overload arc (60..80 km/h)
+    gctx.beginPath();
+    gctx.arc(cx, cy, r, redZoneStart, endA);
+    gctx.strokeStyle = state.overload ? '#ff384c' : 'rgba(255, 71, 87, 0.42)';
+    gctx.lineWidth = 10;
+    gctx.stroke();
+
+    // Active speed progress arc
+    const activeEnd = startA + span * speedFrac;
+    gctx.beginPath();
+    gctx.arc(cx, cy, r, startA, activeEnd);
+    gctx.strokeStyle = state.overload ? '#ff4757' : theme.scopePower;
+    gctx.lineWidth = 10;
+    gctx.stroke();
+
+    // Scale ticks
+    gctx.strokeStyle = theme.calloutSub;
+    gctx.lineWidth = 1.6;
+    for (let i = 0; i <= 8; i++) {
+      const a = startA + (i / 8) * span;
+      gctx.beginPath();
+      gctx.moveTo(cx + Math.cos(a) * (r - 12), cy + Math.sin(a) * (r - 12));
+      gctx.lineTo(cx + Math.cos(a) * (r - 5), cy + Math.sin(a) * (r - 5));
+      gctx.stroke();
+    }
+
+    // Needle
+    const needleA = activeEnd;
+    gctx.beginPath();
+    gctx.moveTo(cx, cy);
+    gctx.lineTo(cx + Math.cos(needleA) * (r - 10), cy + Math.sin(needleA) * (r - 10));
+    gctx.strokeStyle = state.overload ? '#ff4757' : theme.calloutText;
+    gctx.lineWidth = 3;
+    gctx.lineCap = 'round';
+    gctx.stroke();
+
+    gctx.beginPath();
+    gctx.arc(cx, cy, 5, 0, Math.PI * 2);
+    gctx.fillStyle = theme.calloutText;
+    gctx.fill();
+
+    // Digital readout inside gauge
+    gctx.textAlign = 'center';
+    gctx.fillStyle = state.overload ? '#ff4757' : theme.calloutText;
+    gctx.font = `700 32px "SF Mono", "Consolas", monospace`;
+    gctx.fillText(state.groundSpeedKmh.toFixed(1), cx, cy + 28);
+
+    gctx.fillStyle = theme.calloutSub;
+    gctx.font = `600 13px "SF Mono", "Consolas", monospace`;
+    gctx.fillText('KM/H', cx, cy + 44);
+  }
+
+  function drawOscilloscope(theme) {
+    const w = scopeCanvas.width;
+    const h = scopeCanvas.height;
+    sctx.clearRect(0, 0, w, h);
+
+    // Scope grid
+    sctx.strokeStyle = theme.scopeGrid;
+    sctx.lineWidth = 1;
+    sctx.beginPath();
+    for (let y = 1; y < 4; y++) {
+      const py = (y / 4) * h;
+      sctx.moveTo(0, py);
+      sctx.lineTo(w, py);
+    }
+    for (let x = 1; x < 6; x++) {
+      const px = (x / 6) * w;
+      sctx.moveTo(px, 0);
+      sctx.lineTo(px, h);
+    }
+    sctx.stroke();
+
+    // Auto-ranging vertical scales
+    let maxP = 400;
+    let maxD = 80;
+    for (let i = 0; i < SCOPE_LEN; i++) {
+      if (powerHistory[i] > maxP) maxP = powerHistory[i];
+      if (dragHistory[i] > maxD) maxD = dragHistory[i];
+    }
+    maxP *= 1.15;
+    maxD *= 1.15;
+
+    const plotCurve = (arr, maxVal, color, fillAlpha) => {
+      sctx.beginPath();
+      for (let i = 0; i < SCOPE_LEN; i++) {
+        const x = (i / (SCOPE_LEN - 1)) * w;
+        const y = h - clamp(arr[i] / maxVal, 0, 1) * (h - 10) - 5;
+        if (i === 0) sctx.moveTo(x, y);
+        else sctx.lineTo(x, y);
+      }
+      sctx.strokeStyle = color;
+      sctx.lineWidth = 2.2;
+      sctx.stroke();
+
+      // Subtle translucent area under curve
+      sctx.lineTo(w, h);
+      sctx.lineTo(0, h);
+      sctx.closePath();
+      sctx.fillStyle = color;
+      sctx.globalAlpha = fillAlpha;
+      sctx.fill();
+      sctx.globalAlpha = 1;
+    };
+
+    plotCurve(dragHistory, maxD, theme.scopeDrag, 0.11);
+    plotCurve(powerHistory, maxP, theme.scopePower, 0.14);
+
+    // Live cursor dot at right edge
+    const lastPy = h - clamp(powerHistory[SCOPE_LEN - 1] / maxP, 0, 1) * (h - 10) - 5;
+    const lastDy = h - clamp(dragHistory[SCOPE_LEN - 1] / maxD, 0, 1) * (h - 10) - 5;
+    sctx.fillStyle = theme.scopePower;
+    sctx.beginPath(); sctx.arc(w - 3, lastPy, 3.5, 0, Math.PI * 2); sctx.fill();
+    sctx.fillStyle = theme.scopeDrag;
+    sctx.beginPath(); sctx.arc(w - 3, lastDy, 3.5, 0, Math.PI * 2); sctx.fill();
+
+    dom.scopePeak.textContent = `MAX ${Math.round(maxP / 1.15)}W / ${Math.round(maxD / 1.15)}N`;
+  }
+
+  function updateHudDom() {
+    dom.valPower.textContent = Math.round(state.powerW);
+    dom.valPower.classList.toggle('danger', state.powerW > 680);
+    dom.valCda.textContent = state.cda.toFixed(3);
+    dom.valDrag.textContent = Math.round(state.totalResistanceN);
+    dom.valAirSpeed.textContent = state.airSpeedKmh.toFixed(1);
+    dom.valTeeth.textContent = `${state.frontTeeth}T : ${state.rearTeeth}T`;
+    dom.valMass.textContent = `${state.totalMassKg.toFixed(2)} kg`;
+    const cgSign = state.cgShiftMm >= 0 ? '+' : '';
+    dom.valCgFork.textContent = `${cgSign}${state.cgShiftMm.toFixed(0)}mm / ${state.forkTravelMm.toFixed(0)}mm`;
+  }
+
+  // =========================================================================
+  // 14. MAIN RENDER PIPELINE & 60FPS ANIMATION LOOP
+  // =========================================================================
+  function render() {
+    const theme = THEMES[state.theme];
+    const slopeRad = (state.slopeDeg * Math.PI) / 180;
+    const { frontR, rearR, frontTeeth, rearTeeth } = getDrivetrainRadii(state.gearRatio);
+    const rig = computeRig();
+
+    // Compute responsive viewport framing so bike + pelican stay centered at any window aspect ratio
+    const scale = clamp(Math.min(viewW / 690, viewH / 470), 0.62, 1.52);
+    const cx = viewW * 0.49;
+    const cy = viewH * 0.72 + Math.sin(slopeRad) * 18 * scale;
+    viewXform.cx = cx;
+    viewXform.cy = cy;
+    viewXform.scale = scale;
+    viewXform.slopeRad = slopeRad;
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    // 1. Background Grid, Parchment Texture, Tilting Horizon & Engineering Rulers
+    drawBackgroundAndRulers(theme, slopeRad);
+
+    // 2. Enter Tilted Wind Tunnel Test Rig Coordinate Space
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+    ctx.rotate(-slopeRad); // Positive slope rises uphill left -> right
+
+    const halfW = (viewW / scale) * 0.65;
+
+    // 2a. Wind Tunnel Deflected Streamlines & Turbulent Wake
+    drawStreamlines(rig, theme, halfW);
+
+    // 2b. Rolling Road Surface + Contact Patch Overload Heat
+    drawRoadTrack(theme, halfW);
+
+    // 2c. Strict Depth-Layered Mechanical & Biological Assembly:
+    // Layer 1: Background (Far) Wing, Far Crank/Pedal & Far IK Leg
+    drawPelicanWing(rig.wingFar, false, theme);
+    drawCrankAndPedal(rig.BB, rig.pedalFar, false, theme);
+    drawPelicanLeg(rig.legFar, rig.pedalFar, state.crankAngle + Math.PI, false, theme);
+
+    // Layer 2: Rear & Front Wheels
+    drawWheel(rig.RA.x, rig.RA.y, WHEEL_R, state.rearWheelAngle, theme);
+    drawWheel(rig.FA.x, rig.FA.y, WHEEL_R, state.frontWheelAngle, theme);
+
+    // Layer 3: Rear Cassette, Front Chainring & Animated Moving Chain Links
+    drawGearSprocket(rig.RA.x, rig.RA.y, rearR, Math.min(20, rearTeeth), state.rearWheelAngle, theme);
+    drawGearSprocket(rig.BB.x, rig.BB.y, frontR, Math.min(34, frontTeeth), state.crankAngle, theme);
+    drawAnimatedChain(rig.RA, rig.BB, rearR, frontR, theme);
+
+    // Layer 4: Diamond Frame, Saddle, Handlebars & Helical Suspension Fork
+    drawBikeFrame(rig, theme);
+
+    // Layer 5: Pelican Torso, Tail, S-Neck, Head, Beak & Fish-Loaded Pouch
+    drawPelicanBodyAndHead(rig, theme);
+
+    // Layer 6: Foreground (Near) Crank/Pedal, Near IK Leg & Near Wing
+    drawCrankAndPedal(rig.BB, rig.pedalNear, true, theme);
+    drawPelicanLeg(rig.legNear, rig.pedalNear, state.crankAngle, true, theme);
+    drawPelicanWing(rig.wingNear, true, theme);
+
+    // Layer 7: Overload Tire Smoke / Sparks & Audio Interaction Ripples
+    drawThermalParticles(theme);
+    drawRipples(theme);
+
+    // Layer 8: Dynamic Center of Gravity (CG) + 4 Real-Time Physics Force Vectors
+    drawForceVectors(state.cgLocal, theme);
+    drawCGMarker(state.cgLocal, theme);
+
+    // Layer 9: Precision Technical Callout Annotations
+    drawEngineeringCallouts(rig, theme);
+
+    ctx.restore();
+    ctx.restore();
+
+    // Update Side Telemetry Gauges & Oscilloscope
+    drawSpeedometer(theme);
+    drawOscilloscope(theme);
+    updateHudDom();
+  }
+
+  let lastTime = performance.now();
+  let fpsFrames = 0;
+  let fpsAccum = 0;
+
+  function loop(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+    lastTime = now;
+
+    fpsFrames++;
+    fpsAccum += dt;
+    if (fpsAccum >= 0.45) {
+      dom.fpsReadout.textContent = `${Math.round(fpsFrames / fpsAccum)} FPS`;
+      fpsFrames = 0;
+      fpsAccum = 0;
+    }
+
+    updatePhysics(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
